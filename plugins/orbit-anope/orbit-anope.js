@@ -222,7 +222,7 @@
       }
       if (isForcedText(t)) return 'forced';
       if (isEnforceText(t)) return 'enforce';
-      if (/pas enregistr|not registered|isn['\u2018\u2019]?t registered|pour l.enregistr|to register (it|this|your)|reseau-entrenous\.fr\/register|\/msg\s+nickserv\s+register|\/ns\s+register/.test(t)) {
+      if (/pas enregistr|not registered|isn['\u2018\u2019]?t registered|pour l.enregistr|to register (it|this|your)|reseau-entrenous\.fr\/register|ieg\.entrenous\.chat\/compte\/creer|\/msg\s+nickserv\s+register|\/ns\s+register/.test(t)) {
         return 'unregistered';
       }
       if (/\bghost\b/.test(t)) return 'ghost';
@@ -573,7 +573,7 @@
       }, [nick]);
       if (!nick || s.enforce || s.forced) return null;
       var cfg = orbit.config() || {};
-      var registerUrl = (cfg.branding && cfg.branding.registerUrl) || 'https://www.reseau-entrenous.fr/register/';
+      var registerUrl = (cfg.branding && cfg.branding.registerUrl) || 'https://ieg.entrenous.chat/compte/creer/';
       var net = networkName();
       var title = orbit.i18n.pick({ fr: 'Pseudo non enregistré', en: 'Nickname not registered' });
       var bodyLead = orbit.i18n.pick({
@@ -803,7 +803,7 @@
       if (!forced) return null;
       var nick = forced.nick || orbit.state.nick() || '';
       var cfg = orbit.config() || {};
-      var registerUrl = (cfg.branding && cfg.branding.registerUrl) || 'https://www.reseau-entrenous.fr/register/';
+      var registerUrl = (cfg.branding && cfg.branding.registerUrl) || 'https://ieg.entrenous.chat/compte/creer/';
       var title = orbit.i18n.pick({ fr: 'Pseudo modifié', en: 'Nickname changed' });
       var bodyLead = orbit.i18n.pick({
         fr: 'Ton pseudo a été changé en ',

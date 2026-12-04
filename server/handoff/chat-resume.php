@@ -133,7 +133,7 @@ $realname = $parsed['realname'];
 
 // WordPress profile is the source of truth for âge / genre / ville (GECOS)
 // and for the parental-control websocket listen (cookie orbit_en_listen).
-$WP_PROFILE_URL = 'https://www.reseau-entrenous.fr/wp-json/entrenous/v1/profile';
+$WP_PROFILE_URL = 'https://ieg.entrenous.chat/compte/profil.json';
 if (!empty($cfg['wp_profile_url']) && is_string($cfg['wp_profile_url'])) {
     $WP_PROFILE_URL = $cfg['wp_profile_url'];
 }

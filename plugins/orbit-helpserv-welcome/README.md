@@ -31,7 +31,7 @@ Dans `config.json` :
   "bots": [
     {
       "nick": "AideMoi",
-      "needle": "reseau-entrenous.fr/aide/",
+      "needle": "ieg.entrenous.chat/aide/",
       "lines": [
         "Bonjour {{nick}}, comment puis-je vous aider ?",
         "Décrivez votre problème…"

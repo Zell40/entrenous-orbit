@@ -28,7 +28,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'GET') {
     exit;
 }
 
-$WP_PROFILE_URL = 'https://www.reseau-entrenous.fr/wp-json/entrenous/v1/profile';
+$WP_PROFILE_URL = 'https://ieg.entrenous.chat/compte/profil.json';
 $HTTP_TIMEOUT = 2.5;
 $local = __DIR__ . '/chat-resume.local.php';
 /** @var array{wp_profile_url?:string,listen_cookie_domain?:string} $cfg */

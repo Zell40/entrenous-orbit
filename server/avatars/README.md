@@ -19,7 +19,7 @@ Content-Type: application/json
 
 KiwiIRC utilise déjà l’API publique WordPress :
 
-`GET https://www.reseau-entrenous.fr/wp-json/entrenous/v1/profile?account=<login>`
+`GET https://ieg.entrenous.chat/compte/profil.json?account=<login>`
 
 (`wp-anope-sync` → `entrenous_api_get_profile`, avatar Ultimate Member).
 
@@ -42,7 +42,7 @@ Override optionnel — `avatars.local.php` à côté du script déployé (jamais
 
 ```php
 <?php
-$WP_PROFILE_URL = 'https://www.reseau-entrenous.fr/wp-json/entrenous/v1/profile';
+$WP_PROFILE_URL = 'https://ieg.entrenous.chat/compte/profil.json';
 $CACHE_TTL = 1800;
 ```
 

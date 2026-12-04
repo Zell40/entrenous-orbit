@@ -8,9 +8,8 @@
  *
  * Keys in the response MUST be lowercase (Orbit caches / resolves that way).
  *
- * EntreNous: resolve each NickServ / WP login via the existing public REST
- * endpoint used by KiwiIRC (wp-anope-sync):
- *   GET {WP}/wp-json/entrenous/v1/profile?account=<login>
+ * EntreNous: resolve each NickServ login via the public site profile:
+ *   GET https://ieg.entrenous.chat/compte/profil.json?account=<login>
  *
  * Deploy at webchat root as avatars.php; config/.htaccess rewrites the Orbit
  * path. Optional overrides in avatars.local.php (never overwritten by deploy).
@@ -18,7 +17,7 @@
 declare(strict_types=1);
 
 // --- defaults (override in avatars.local.php) --------------------------------
-$WP_PROFILE_URL = 'https://www.reseau-entrenous.fr/wp-json/entrenous/v1/profile';
+$WP_PROFILE_URL = 'https://ieg.entrenous.chat/compte/profil.json';
 $HTTP_TIMEOUT   = 2.5;   // seconds per WP request
 $MAX_ACCOUNTS   = 200;   // matches Orbit client cap
 $CACHE_TTL      = 120;   // seconds — a website photo change should show up quickly

@@ -24,7 +24,7 @@ Orbit.plugin('helpdesk', (orbit, log) => {
         bot: 'AideMoi',
         channel: '#Aide.chat',
         links: [
-          { label: pick({ fr: 'Aide sur le site', en: 'Help on the website' }), url: 'https://www.reseau-entrenous.fr/aide/' },
+          { label: pick({ fr: 'Aide sur le site', en: 'Help on the website' }), url: 'https://ieg.entrenous.chat/aide/' },
         ],
       },
       {
@@ -34,7 +34,7 @@ Orbit.plugin('helpdesk', (orbit, log) => {
         bot: 'SignalMoi',
         channel: '#Signalement.chat',
         links: [
-          { label: pick({ fr: 'Aide signalement', en: 'Reporting help' }), url: 'https://www.reseau-entrenous.fr/salons/salon-signalement/' },
+          { label: pick({ fr: 'Aide signalement', en: 'Reporting help' }), url: 'https://ieg.entrenous.chat/signalement/' },
         ],
       },
       {
@@ -44,7 +44,7 @@ Orbit.plugin('helpdesk', (orbit, log) => {
         bot: 'EcoutE',
         channel: '#Idees.chat',
         links: [
-          { label: pick({ fr: 'Le réseau EntreNous', en: 'EntreNous website' }), url: 'https://www.reseau-entrenous.fr/' },
+          { label: pick({ fr: 'Le réseau EntreNous', en: 'EntreNous website' }), url: 'https://ieg.entrenous.chat/' },
         ],
       },
     ];

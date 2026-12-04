@@ -84,7 +84,7 @@ C:\Users\famil\EntreNous-web     ← site WordPress (plugins + thème MonIdentit
 | --- | --- |
 | `entrenous-orbit` | Personnalisations webchat EntreNous (plugins Orbit, sidecars PHP, `deploy.sh`) |
 | `orbit` | Client webchat amont — ne pas y mettre de logique EntreNous |
-| `EntreNous-web` | Site `reseau-entrenous.fr` : sync Anope (`wp-anope-sync`), loader, thème `customizr_enfant` (JWT SASL, MonIdentité, API profil) |
+| `EntreNous-web` | Ancien site WordPress. Le site public est maintenant `ieg.entrenous.chat`. |
 
 Fichier fourni : `entrenous-orbit.code-workspace` — double-clique-le dans Cursor.
 

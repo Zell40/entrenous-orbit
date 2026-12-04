@@ -30,15 +30,15 @@
   "branding": {
     "name": "EntreNous",
     "icon": "/app/icon-192.png",
-    "logo": "https://www.reseau-entrenous.fr/wp-content/uploads/2021/11/logo_ren_grand.png",
+    "logo": "/app/icon-192.png",
     "url": "https://www.entrenous.chat",
     "tagline": "Tchat des Electricien(ne)s et Gazier(e)s Français(es),",
     "taglineEm": "nous vous accueillons maintenant!",
     "subtitle": "Tchat français en direct. Choisissez un pseudo, et vous y êtes.",
-    "projectUrl": "https://www.reseau-entrenous.fr/articles/NouveauWebchat",
-    "registerUrl": "https://www.reseau-entrenous.fr/register/",
-    "loginUrl": "https://www.reseau-entrenous.fr/login/",
-    "identityUrl": "https://www.reseau-entrenous.fr/mon-entrenous/identite/",
+    "projectUrl": "https://ieg.entrenous.chat/aide/webchat/",
+    "registerUrl": "https://ieg.entrenous.chat/compte/creer/",
+    "loginUrl": "https://ieg.entrenous.chat/compte/connexion/",
+    "identityUrl": "https://ieg.entrenous.chat/compte/identite/",
     "links": [],
     "accent": ""
   },
@@ -160,10 +160,10 @@
     "bots": [
       {
         "nick": "AideMoi",
-        "needle": "reseau-entrenous.fr/aide/",
+        "needle": "ieg.entrenous.chat/aide/",
         "lines": [
           "👋 Bonjour {{nick}}, comment puis-je vous aider ?",
-          "📚 Avant d'ouvrir un ticket, jetez un œil à la documentation EntreNous :\n\nℹ️ Aide générale — prise en main du tchat\nhttps://www.reseau-entrenous.fr/aide/\n\n💻 Webchat — connexion et interface\nhttps://www.reseau-entrenous.fr/aide/webchat/\n\n🔐 NickServ — protéger et gérer son pseudo\nhttps://www.reseau-entrenous.fr/aide/nickserv/\n\n🤖 Gaya — bots des salons personnels\nhttps://www.reseau-entrenous.fr/aide/gaya/\n\n🖥️ Serveur — fonctionnement du réseau\nhttps://www.reseau-entrenous.fr/aide/aide-serveur/\n\n✍️ Si ces pages ne suffisent pas, décrivez votre problème (pseudo, salon, connexion, erreur).\n🎫 Un ticket sera ouvert uniquement lorsque la demande sera claire."
+          "📚 Avant d'ouvrir un ticket, jetez un œil à la documentation EntreNous :\n\nℹ️ Aide générale — prise en main du tchat\nhttps://ieg.entrenous.chat/aide/\n\n💻 Webchat — connexion et interface\nhttps://ieg.entrenous.chat/aide/webchat/\n\n🔐 NickServ — protéger et gérer son pseudo\nhttps://ieg.entrenous.chat/aide/nickserv/\n\n🤖 Gaya — bots des salons personnels\nhttps://ieg.entrenous.chat/aide/gaya/\n\n🖥️ Serveur — fonctionnement du réseau\nhttps://ieg.entrenous.chat/aide/aide-serveur/\n\n✍️ Si ces pages ne suffisent pas, décrivez votre problème (pseudo, salon, connexion, erreur).\n🎫 Un ticket sera ouvert uniquement lorsque la demande sera claire."
         ]
       },
       {
@@ -196,7 +196,7 @@
         "bot": "AideMoi",
         "channel": "#Aide.chat",
         "links": [
-          { "label": "Aide sur le site", "url": "https://www.reseau-entrenous.fr/aide/" }
+          { "label": "Aide sur le site", "url": "https://ieg.entrenous.chat/aide/" }
         ]
       },
       {
@@ -206,7 +206,7 @@
         "bot": "SignalMoi",
         "channel": "#Signalement.chat",
         "links": [
-          { "label": "Aide signalement", "url": "https://www.reseau-entrenous.fr/salons/salon-signalement/" }
+          { "label": "Aide signalement", "url": "https://ieg.entrenous.chat/signalement/" }
         ]
       },
       {
@@ -216,7 +216,7 @@
         "bot": "EcoutE",
         "channel": "#Idees.chat",
         "links": [
-          { "label": "Le réseau EntreNous", "url": "https://www.reseau-entrenous.fr/" }
+          { "label": "Le réseau EntreNous", "url": "https://ieg.entrenous.chat/" }
         ]
       }
     ]
@@ -224,16 +224,16 @@
   "plugins": [
     { "url": "/app/plugins/third/orbit-clock.js", "sandbox": true, "permissions": ["none"] },
     { "url": "/app/plugins/third/orbit-radio.js?v=5", "sandbox": true, "permissions": ["storage", "irc"] },
-    "/app/plugins/third/orbit-helpdesk/orbit-helpdesk.js?v=5",
+    "/app/plugins/third/orbit-helpdesk/orbit-helpdesk.js?v=6",
     "/app/plugins/third/orbit-copy.js",
     "/app/plugins/third/orbit-invite.js",
     "/app/plugins/third/orbit-navbar.js",
     "/app/plugins/third/orbit-ircop.js",
     "/app/plugins/third/orbit-room-gallery/orbit-room-gallery.js?v=40",
-    "/app/plugins/third/orbit-helpserv-welcome/orbit-helpserv-welcome.js?v=10",
-    "/app/plugins/third/orbit-anope/orbit-anope.js?v=11",
+    "/app/plugins/third/orbit-helpserv-welcome/orbit-helpserv-welcome.js?v=11",
+    "/app/plugins/third/orbit-anope/orbit-anope.js?v=12",
     "/app/plugins/third/orbit-chanserv/orbit-chanserv.js?v=107",
-    "/app/plugins/third/orbit-conference/orbit-conference.js?v=60",
+    "/app/plugins/third/orbit-conference/orbit-conference.js?v=61",
     "/app/plugins/third/orbit-petitbac/orbit-petitbac.js?v=98",
     "/app/plugins/third/orbit-echecs/orbit-echecs.js?v=58",
     "/app/plugins/third/orbit-rss/orbit-rss.js?v=34",

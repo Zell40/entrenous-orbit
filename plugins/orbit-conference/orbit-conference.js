@@ -487,7 +487,7 @@
       secure: secure,
       tokenEndpoint: c.tokenEndpoint || '/app/plugins/third/orbit-conference/visio-jwt.php',
       inviteEndpoint: c.inviteEndpoint || '/app/plugins/third/orbit-conference/visio-invite.php',
-      profileVisioHint: c.profileVisioHint || 'https://www.reseau-entrenous.fr/',
+      profileVisioHint: c.profileVisioHint || 'https://ieg.entrenous.chat/',
       tagID: c.tagID || '1',
       channels: c.channels !== false,
       queries: c.queries !== false,
@@ -2120,7 +2120,7 @@
     var joinGate = canJoin(orbit, activeBuf);
     if (!sessHere && !joinGate.ok && !hasInvite && !others.length) return null;
     var needsRegister = !!(requireAccountFor(cfg, activeBuf) && !orbit.state.account());
-    var registerUrl = (orbit.config().branding && orbit.config().branding.registerUrl) || 'https://www.reseau-entrenous.fr/register/';
+    var registerUrl = (orbit.config().branding && orbit.config().branding.registerUrl) || 'https://ieg.entrenous.chat/compte/creer/';
     var onHere = !!sessHere;
     var onAway = others.length > 0 && !onHere;
     var label = onHere
@@ -2278,7 +2278,7 @@
     var joinGate = canJoin(orbit, activeBuf);
     var cfg = confCfg(orbit);
     var needsRegister = !!(requireAccountFor(cfg, activeBuf) && !orbit.state.account());
-    var registerUrl = (orbit.config().branding && orbit.config().branding.registerUrl) || 'https://www.reseau-entrenous.fr/register/';
+    var registerUrl = (orbit.config().branding && orbit.config().branding.registerUrl) || 'https://ieg.entrenous.chat/compte/creer/';
     var joinLabel = (cfg.joinButtonText || 'Rejoindre');
     if (/^rejoindre$/i.test(joinLabel)) joinLabel = 'Rejoindre la visio';
     var me = (orbit.state.nick && orbit.state.nick()) || '';
