@@ -1,0 +1,702 @@
+/*
+ * orbit-pins — sujets épinglés d’un salon (module ircd m_pins).
+ *
+ * Les sujets publiés arrivent en métadonnées de salon :
+ *   entrenous.chat/pins = 1
+ *   entrenous.chat/pin/1 … pin/N = texte
+ * Les propositions restent privées : PINS #salon PENDING, réservé aux ops.
+ *
+ *   @  PINS #salon ON|OFF|SET|DEL|ACCEPT|REJECT|PENDING
+ *   +  PINS #salon PROPOSE
+ *   tout le salon lit les sujets publiés
+ *
+ * La croix masque le panneau sur ce navigateur. L’épingle en haut à gauche
+ * le rouvre. Un seul sujet est déplié à la fois.
+ *
+ * config.json (optionnel, mêmes défauts que le module) :
+ *   "pins": { "command": "PINS", "maxPins": 5, "maxText": 200 }
+ */
+(function () {
+  'use strict';
+  if (typeof Orbit === 'undefined' || !Orbit.plugin) return;
+
+  Orbit.plugin('orbit-pins', function (orbit) {
+    var React = orbit.React;
+    var html = orbit.html;
+    var useState = React.useState;
+    var useEffect = React.useEffect;
+    var useSyncExternalStore = React.useSyncExternalStore;
+    var pick = orbit.i18n.pick.bind(orbit.i18n);
+
+    var cfg = (orbit.config() && orbit.config().pins) || {};
+    var CMD = String(cfg.command || 'PINS').replace(/\s+/g, '').toUpperCase() || 'PINS';
+    var MAX = clamp(Number(cfg.maxPins) || 5, 1, 20);
+    var MAXTEXT = clamp(Number(cfg.maxText) || 200, 1, 4096);
+    var FLAG = 'entrenous.chat/pins';
+    var KEY_PREFIX = 'entrenous.chat/pin/';
+
+    var rev = 0;
+    var listeners = new Set();
+    var subscribed = false;
+    var fetched = Object.create(null);
+    var published = Object.create(null);
+    var pins = Object.create(null);
+    var reserve = Object.create(null);
+    var pending = Object.create(null);
+    var waiting = Object.create(null);
+    var note = Object.create(null);
+    var openSlot = Object.create(null);
+    var forced = Object.create(null);
+    var dismissed = orbit.storage.get('dismissed', {}) || {};
+    var hostEl = null;
+
+    function clamp(n, a, b) {
+      if (!isFinite(n)) return a;
+      return Math.max(a, Math.min(b, Math.round(n)));
+    }
+
+    function bump() {
+      rev += 1;
+      listeners.forEach(function (fn) { fn(); });
+    }
+
+    function subscribe(fn) {
+      listeners.add(fn);
+      return function () { listeners.delete(fn); };
+    }
+
+    function getRev() { return rev; }
+
+    function norm(name) {
+      return String(name || '').trim().toLowerCase();
+    }
+
+    function maxPins() {
+      try {
+        var raw = orbit.server.isupport()['entrenous.chat/PINS'];
+        var n = Number(raw);
+        if (n >= 1 && n <= 20) return Math.round(n);
+      } catch (e) { /* isupport pas encore là */ }
+      return MAX;
+    }
+
+    function metaKeys() {
+      var keys = [FLAG];
+      var n = maxPins();
+      for (var i = 1; i <= n; i++) keys.push(KEY_PREFIX + i);
+      return keys;
+    }
+
+    function utf8len(text) {
+      if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length;
+      return text.length;
+    }
+
+    function activeChannel() {
+      var st = orbit.state.get();
+      if (!st || !st.buffers) return '';
+      var buf = st.buffers[st.active];
+      if (!buf || !buf.isChannel) return '';
+      return buf.name || st.active || '';
+    }
+
+    function memberOf(chan) {
+      var st = orbit.state.get();
+      var buf = st && st.buffers && st.buffers[norm(chan)];
+      if (!buf || !buf.members) return null;
+      var nick = orbit.state.nick() || '';
+      var direct = buf.members[nick];
+      if (direct) return direct;
+      var want = nick.toLowerCase();
+      var found = null;
+      Object.keys(buf.members).some(function (key) {
+        if (key.toLowerCase() !== want) return false;
+        found = buf.members[key];
+        return true;
+      });
+      return found;
+    }
+
+    function myPrefixes(chan) {
+      var member = memberOf(chan);
+      if (!member) return '';
+      return String(member.prefixes || member.prefix || '');
+    }
+
+    /** '~&@%+' — un symbole plus à gauche est un rang plus haut. */
+    function rankAtLeast(prefixes, min) {
+      var order = '~&@%+';
+      var need = order.indexOf(min);
+      if (need < 0) return false;
+      for (var i = 0; i < prefixes.length; i++) {
+        var at = order.indexOf(prefixes[i]);
+        if (at !== -1 && at <= need) return true;
+      }
+      return false;
+    }
+
+    function isManager(chan) { return rankAtLeast(myPrefixes(chan), '@'); }
+    function canPropose(chan) { return rankAtLeast(myPrefixes(chan), '+'); }
+
+    function pinMap(chan) {
+      var key = norm(chan);
+      if (!pins[key]) pins[key] = {};
+      return pins[key];
+    }
+
+    function publishedList(chan) {
+      if (!published[norm(chan)]) return [];
+      var map = pins[norm(chan)] || {};
+      return Object.keys(map).map(function (slot) {
+        return { slot: slot, text: map[slot].text, nick: map[slot].nick || '' };
+      }).sort(function (a, b) { return Number(a.slot) - Number(b.slot); });
+    }
+
+    function reserveList(chan) {
+      var map = reserve[norm(chan)] || {};
+      return Object.keys(map).map(function (slot) {
+        return { slot: slot, text: map[slot].text, nick: map[slot].nick || '' };
+      }).sort(function (a, b) { return Number(a.slot) - Number(b.slot); });
+    }
+
+    function pendingList(chan) {
+      return pending[norm(chan)] || [];
+    }
+
+    function hasMeta() {
+      return orbit.server.hasCap('draft/metadata-2') || orbit.server.hasCap('draft/metadata-3');
+    }
+
+    function ensureSub() {
+      if (subscribed || !hasMeta()) return subscribed;
+      subscribed = true;
+      orbit.irc.send('METADATA * SUB ' + metaKeys().join(' '));
+      return true;
+    }
+
+    function fetchMeta(chan) {
+      if (!chan || !hasMeta()) return;
+      ensureSub();
+      var key = norm(chan);
+      if (fetched[key]) return;
+      fetched[key] = true;
+      orbit.irc.send('METADATA ' + chan + ' GET ' + metaKeys().join(' '));
+    }
+
+    function sendPins(chan, rest) {
+      if (!chan) return;
+      orbit.irc.send(CMD + ' ' + chan + ' ' + rest);
+    }
+
+    function sendText(chan, verb, text) {
+      var clean = String(text || '').replace(/[\r\n\t]+/g, ' ').replace(/ +/g, ' ').trim();
+      orbit.irc.send(CMD + ' ' + chan + ' ' + verb + ' :' + clean);
+    }
+
+    function refreshOps(chan) {
+      sendPins(chan, 'STATUS');
+      sendPins(chan, 'LIST');
+      if (isManager(chan)) sendPins(chan, 'PENDING');
+    }
+
+    function applyMeta(target, key, value, cleared) {
+      if (!target || target.charAt(0) !== '#' && target.charAt(0) !== '&') return;
+      var chan = norm(target);
+      if (key === FLAG) {
+        published[chan] = !cleared && value === '1';
+        if (!published[chan]) pins[chan] = {};
+        bump();
+        return;
+      }
+      if (key.indexOf(KEY_PREFIX) !== 0) return;
+      var slot = key.slice(KEY_PREFIX.length);
+      if (!/^[1-9][0-9]*$/.test(slot)) return;
+      var map = pinMap(chan);
+      if (cleared || !value) delete map[slot];
+      else {
+        var known = reserve[chan] && reserve[chan][slot] && reserve[chan][slot].nick;
+        map[slot] = { text: value, nick: (map[slot] && map[slot].nick) || known || '' };
+      }
+      bump();
+    }
+
+    function parseMeta(msg) {
+      var params = msg.params || [];
+      var idx = -1;
+      for (var i = 0; i < params.length; i++) {
+        if (String(params[i]).indexOf('entrenous.chat/') === 0) { idx = i; break; }
+      }
+      if (idx < 1) return;
+      var target = String(params[idx - 1] || '');
+      var key = String(params[idx]);
+      var vis = params[idx + 1];
+      var value = vis === '*' && params.length > idx + 2 ? String(params[idx + 2]) : '';
+      var cleared = msg.command === '766' || vis !== '*' || !value;
+      applyMeta(target, key, value, cleared);
+    }
+
+    function rememberPin(chan, slot, text, nick) {
+      var map = reserve[norm(chan)] || (reserve[norm(chan)] = {});
+      map[String(slot)] = { text: text, nick: nick || '' };
+      var live = pinMap(chan);
+      if (live[String(slot)]) live[String(slot)].nick = nick || live[String(slot)].nick || '';
+    }
+
+    function forgetPin(chan, slot) {
+      var map = reserve[norm(chan)];
+      if (map) delete map[String(slot)];
+    }
+
+    function upsertPending(chan, id, nick, text) {
+      var list = pending[norm(chan)] || (pending[norm(chan)] = []);
+      var found = false;
+      for (var i = 0; i < list.length; i++) {
+        if (String(list[i].id) !== String(id)) continue;
+        list[i] = { id: String(id), nick: nick, text: text };
+        found = true;
+        break;
+      }
+      if (!found) list.push({ id: String(id), nick: nick, text: text });
+    }
+
+    function dropPending(chan, id) {
+      var key = norm(chan);
+      pending[key] = (pending[key] || []).filter(function (item) {
+        return String(item.id) !== String(id);
+      });
+    }
+
+    function channelIn(text) {
+      var match = String(text || '').match(/(#[^\s,]+)/);
+      return match ? match[1] : '';
+    }
+
+    function statusChannel(target) {
+      var raw = String(target || '');
+      var at = raw.indexOf('#');
+      if (at < 0) at = raw.indexOf('&');
+      return at < 0 ? '' : raw.slice(at);
+    }
+
+    function takeBody(text) {
+      var raw = String(text || '').trim();
+      var mark = '*** ' + CMD + ' :';
+      if (raw.indexOf(mark) === 0) return raw.slice(mark.length).trim();
+      var live = CMD + ' :';
+      if (raw.indexOf(live) === 0) return raw.slice(live.length).trim();
+      return '';
+    }
+
+    function onPinsNotice(target, text) {
+      var body = takeBody(text);
+      if (!body) return;
+      var chan = channelIn(body) || statusChannel(target) || activeChannel();
+      if (!chan) return;
+      var key = norm(chan);
+
+      var proposed = body.match(/^(\S+) propose #(\d+) : (.*)$/);
+      if (proposed) {
+        upsertPending(chan, proposed[2], proposed[1], proposed[3]);
+        bump();
+        return;
+      }
+
+      var row = body.match(/^(\d+) : (.*) \(par (\S+)\)$/);
+      if (row) {
+        rememberPin(chan, row[1], row[2], row[3]);
+        bump();
+        return;
+      }
+
+      if (/^Aucune proposition/.test(body)) {
+        pending[key] = [];
+        bump();
+        return;
+      }
+      if (/^Aucun sujet épinglé/.test(body)) {
+        reserve[key] = {};
+        bump();
+        return;
+      }
+
+      var prop = body.match(/^Proposition (\d+) par (\S+) : (.*)$/);
+      if (prop) {
+        upsertPending(chan, prop[1], prop[2], prop[3]);
+        bump();
+        return;
+      }
+
+      var dropped = body.match(/^Proposition (\d+) refusée/);
+      if (dropped) {
+        dropPending(chan, dropped[1]);
+        note[key] = body;
+        bump();
+        return;
+      }
+      var accepted = body.match(/^Proposition (\d+) acceptée comme sujet (\d+)/);
+      if (accepted) {
+        dropPending(chan, accepted[1]);
+        note[key] = body;
+        bump();
+        return;
+      }
+
+      if (/^Les sujets épinglés sont (déjà )?désactivés sur/.test(body)) {
+        waiting[key] = false;
+        bump();
+        return;
+      }
+      if (/^(#\S+) : activé, \d+ sujet/.test(body) || /^(#\S+) : désactivé, \d+ sujet/.test(body)) {
+        waiting[key] = false;
+        bump();
+        return;
+      }
+      if (/désactiv/.test(body)) {
+        waiting[key] = false;
+        note[key] = body;
+        bump();
+        return;
+      }
+      if (/activés|armés/.test(body)) {
+        waiting[key] = /pas encore publi|marqué enregistré/.test(body);
+        note[key] = body;
+        bump();
+        return;
+      }
+      if (/en attente du mode enregistré|ne sont pas encore publiés|Sujets en réserve/.test(body)) {
+        waiting[key] = true;
+        note[key] = body;
+        bump();
+        return;
+      }
+      if (/^Sujet \d+ supprimé/.test(body)) {
+        var gone = body.match(/^Sujet (\d+) supprimé/);
+        if (gone) forgetPin(chan, gone[1]);
+        note[key] = body;
+        bump();
+        return;
+      }
+      if (/^Sujet \d+ (publié|enregistré)/.test(body)) {
+        note[key] = body;
+        bump();
+        return;
+      }
+
+      if (/vide|trop long|déjà|introuvable|Attends|Limite|emplacements|refuse|inconnue|Usage|insuffisant|éteints|désactivés sont/.test(body)) {
+        note[key] = body;
+        bump();
+      }
+    }
+
+    function onRaw(msg) {
+      if (!msg) return;
+      if (msg.command === 'METADATA' || msg.command === '761' || msg.command === '766') {
+        parseMeta(msg);
+        return;
+      }
+      if (msg.command === 'NOTICE') {
+        var text = (msg.params && msg.params[msg.params.length - 1]) || '';
+        if (text.indexOf('*** ' + CMD + ' :') === 0 || text.indexOf(CMD + ' : ') === 0) {
+          onPinsNotice(msg.params[0], text);
+        }
+        return;
+      }
+      if (msg.command === 'JOIN' || msg.command === 'PART' || msg.command === 'QUIT' || msg.command === 'NICK' || msg.command === 'MODE' || msg.command === '353' || msg.command === '366') {
+        bump();
+      }
+    }
+
+    function wantsCard(chan) {
+      var key = norm(chan);
+      if (dismissed[key]) return false;
+      if (forced[key]) return true;
+      return publishedList(chan).length > 0;
+    }
+
+    function wantsLauncher(chan) {
+      if (wantsCard(chan)) return false;
+      if (publishedList(chan).length > 0) return true;
+      if (isManager(chan)) return true;
+      return !!(canPropose(chan) && published[norm(chan)]);
+    }
+
+    function dismiss(chan) {
+      var key = norm(chan);
+      dismissed[key] = true;
+      forced[key] = false;
+      orbit.storage.set('dismissed', dismissed);
+      bump();
+    }
+
+    function reopen(chan) {
+      var key = norm(chan);
+      delete dismissed[key];
+      forced[key] = true;
+      orbit.storage.set('dismissed', dismissed);
+      refreshOps(chan);
+      bump();
+    }
+
+    function setOpen(chan, slot) {
+      var key = norm(chan);
+      openSlot[key] = openSlot[key] === slot ? '' : slot;
+      bump();
+    }
+
+    function ensureHost() {
+      var main = document.querySelector('main.main');
+      if (!main) return null;
+      if (!hostEl || !hostEl.isConnected) {
+        hostEl = document.createElement('div');
+        hostEl.id = 'orbit-pins-host';
+      }
+      var hero = main.querySelector('.chan-hero');
+      var messages = main.querySelector('.messages');
+      var anchor = hero && hero.parentNode === main ? hero : null;
+      if (anchor) anchor.insertAdjacentElement('afterend', hostEl);
+      else if (messages && messages.parentNode === main) main.insertBefore(hostEl, messages);
+      else main.appendChild(hostEl);
+      return hostEl;
+    }
+
+    function injectCss() {
+      if (document.getElementById('orbit-pins-css')) return;
+      var style = document.createElement('style');
+      style.id = 'orbit-pins-css';
+      style.textContent = [
+        '#orbit-pins-host{flex:0 0 auto;min-width:0}',
+        '.opins{padding:0 12px 8px}',
+        '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--ink);cursor:pointer;position:relative}',
+        '.opins__launch:hover{background:color-mix(in srgb,var(--accent) 14%,var(--bg))}',
+        '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:var(--accent)}',
+        '.opins__card{border:1px solid var(--border);border-radius:14px;background:color-mix(in srgb,var(--bg) 92%,transparent);overflow:hidden}',
+        '.opins__head{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 12px;flex-wrap:wrap}',
+        '.opins__title{font-weight:750;font-size:.92rem}',
+        '.opins__count{color:var(--muted);font-size:.78rem;font-weight:650}',
+        '.opins__spacer{flex:1}',
+        '.opins__tool,.opins__x{border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:8px;font:inherit;font-weight:650}',
+        '.opins__tool{padding:4px 8px}',
+        '.opins__x{width:32px;height:32px;font-size:1.05rem;line-height:1}',
+        '.opins__tool:hover,.opins__x:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}',
+        '.opins__note{margin:0;padding:0 12px 8px;color:var(--muted);font-size:.8rem}',
+        '.opins__item{border-top:1px solid var(--border)}',
+        '.opins__sum{width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;padding:8px 12px;cursor:pointer;display:flex;gap:8px;align-items:baseline}',
+        '.opins__slot{color:var(--muted);font-weight:750;font-size:.78rem;flex:none}',
+        '.opins__clip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.opins__item.is-open .opins__clip{white-space:normal}',
+        '.opins__body{padding:0 12px 10px}',
+        '.opins__by{margin-top:4px;color:var(--muted);font-size:.78rem}',
+        '.opins__empty{margin:0;padding:2px 12px 12px;color:var(--muted)}',
+        '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid var(--border)}',
+        '.opins__form textarea,.opins__form select{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
+        '.opins__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
+        '.opins__primary{border:0;border-radius:10px;padding:8px 12px;font:inherit;font-weight:750;background:var(--accent);color:#fff;cursor:pointer}',
+        '.opins__primary:disabled{opacity:.55;cursor:default}',
+        '.opins__ghost{border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:transparent;color:var(--ink);font:inherit;font-weight:650;cursor:pointer}',
+        '.opins__danger{color:var(--danger,#dc2626)}',
+        '.opins__prop{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border)}',
+        '.opins__prop p{margin:0}',
+        '.opins__who{color:var(--muted);font-size:.78rem}',
+        '.opins__meter{margin-left:auto;color:var(--muted);font-size:.75rem}',
+      ].join('');
+      document.head.appendChild(style);
+    }
+
+    function pinIcon() {
+      return html`<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5h6l-.8 5.2 2.3 2.3H7.5l2.3-2.3z"/><path d="M12 12v7.5"/></svg>`;
+    }
+
+    function Panel(props) {
+      var chan = props.chan;
+      var key = norm(chan);
+      useSyncExternalStore(subscribe, getRev, getRev);
+      var sheetState = useState('');
+      var sheet = sheetState[0];
+      var setSheet = sheetState[1];
+      var slotState = useState('1');
+      var slot = slotState[0];
+      var setSlot = slotState[1];
+      var draftState = useState('');
+      var draft = draftState[0];
+      var setDraft = draftState[1];
+      var confirmState = useState('');
+      var confirm = confirmState[0];
+      var setConfirm = confirmState[1];
+
+      var manager = isManager(chan);
+      var voice = canPropose(chan);
+      var live = published[key] ? publishedList(chan) : [];
+      var stored = reserveList(chan);
+      var rows = live.length ? live : (manager ? stored : []);
+      var proposals = pendingList(key);
+      var open = openSlot[key] || '';
+      var bytes = utf8len(draft);
+      var showReserve = manager && !published[key] && rows.length > 0;
+
+      useEffect(function () {
+        refreshOps(chan);
+      }, [chan, manager]);
+
+      function chooseSlot(next) {
+        setSlot(next);
+        var found = null;
+        rows.forEach(function (row) { if (row.slot === next) found = row; });
+        setDraft(found ? found.text : '');
+      }
+
+      if (!wantsCard(chan)) {
+        if (!wantsLauncher(chan)) return null;
+        return html`<div class="opins">
+          <button type="button" class="opins__launch" onClick=${function () { reopen(chan); }} aria-label=${pick({ fr: 'Afficher les sujets épinglés', en: 'Show pinned topics' })}>
+            ${pinIcon()}
+            ${manager && proposals.length ? html`<span class="opins__dot" />` : null}
+          </button>
+        </div>`;
+      }
+
+      return html`<div class="opins">
+        <section class="opins__card" aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}>
+          <div class="opins__head">
+            <span class="opins__title">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}</span>
+            <span class="opins__count">${rows.length}</span>
+            <span class="opins__spacer"></span>
+            ${manager ? html`<button type="button" class="opins__tool" onClick=${function () { setSheet(sheet === 'write' ? '' : 'write'); }}>${pick({ fr: 'Écrire', en: 'Write' })}</button>` : null}
+            ${manager ? html`<button type="button" class="opins__tool" onClick=${function () { setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${pick({ fr: 'Propositions', en: 'Proposals' })}${proposals.length ? ' ' + proposals.length : ''}</button>` : null}
+            ${voice && !manager ? html`<button type="button" class="opins__tool" onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${pick({ fr: 'Proposer', en: 'Propose' })}</button>` : null}
+            <button type="button" class="opins__x" onClick=${function () { dismiss(chan); }} aria-label=${pick({ fr: 'Masquer les sujets épinglés', en: 'Hide pinned topics' })}>×</button>
+          </div>
+          ${note[key] ? html`<p class="opins__note">${note[key]}</p>` : null}
+          ${waiting[key] ? html`<p class="opins__note">${pick({ fr: 'En attente : le salon n’est pas encore publié.', en: 'Waiting: this channel is not published yet.' })}</p>` : null}
+          ${showReserve ? html`<p class="opins__note">${pick({ fr: 'Ces sujets ne sont pas encore visibles du salon.', en: 'These topics are not visible to the channel yet.' })}</p>` : null}
+          ${!published[key] && manager && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Les sujets épinglés sont éteints sur ce salon.', en: 'Pinned topics are off in this channel.' })}</p>` : null}
+          ${published[key] && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>` : null}
+          ${rows.map(function (row) {
+            var isOpen = open === row.slot;
+            return html`<div class=${'opins__item' + (isOpen ? ' is-open' : '')} key=${row.slot}>
+              <button type="button" class="opins__sum" aria-expanded=${isOpen} onClick=${function () { setOpen(chan, row.slot); setConfirm(''); }}>
+                <span class="opins__slot">${row.slot}</span>
+                <span class="opins__clip">${row.text}</span>
+              </button>
+              ${isOpen ? html`<div class="opins__body">
+                ${row.nick ? html`<div class="opins__by">${pick({ fr: 'par', en: 'by' })} ${row.nick}</div>` : null}
+                ${manager ? html`<div class="opins__row">
+                  <button type="button" class="opins__ghost" onClick=${function () { chooseSlot(row.slot); setSheet('write'); }}>${pick({ fr: 'Modifier', en: 'Edit' })}</button>
+                  ${confirm === row.slot
+                    ? html`<button type="button" class="opins__ghost opins__danger" onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); setOpen(chan, ''); }}>${pick({ fr: 'Confirmer', en: 'Confirm' })}</button>`
+                    : html`<button type="button" class="opins__ghost opins__danger" onClick=${function () { setConfirm(row.slot); }}>${pick({ fr: 'Supprimer', en: 'Delete' })}</button>`}
+                </div>` : null}
+              </div>` : null}
+            </div>`;
+          })}
+          ${manager ? html`<div class="opins__row" style=${{ padding: '8px 12px 12px' }}>
+            ${published[key]
+              ? html`<button type="button" class="opins__ghost" onClick=${function () { sendPins(chan, 'OFF'); }}>${pick({ fr: 'Désactiver', en: 'Turn off' })}</button>`
+              : html`<button type="button" class="opins__primary" onClick=${function () { sendPins(chan, 'ON'); }}>${pick({ fr: 'Activer', en: 'Turn on' })}</button>`}
+          </div>` : null}
+          ${sheet === 'write' && manager ? html`<form class="opins__form" onSubmit=${function (event) {
+            event.preventDefault();
+            if (!draft.trim() || bytes > MAXTEXT) return;
+            sendText(chan, 'SET ' + slot, draft);
+            setDraft('');
+            setSheet('');
+          }}>
+            <div class="opins__row">
+              <label>${pick({ fr: 'Emplacement', en: 'Slot' })}
+                <select value=${slot} onChange=${function (event) { chooseSlot(event.target.value); }}>
+                  ${Array.from({ length: maxPins() }, function (_, i) {
+                    var n = String(i + 1);
+                    return html`<option value=${n} key=${n}>${n}</option>`;
+                  })}
+                </select>
+              </label>
+              <span class="opins__meter">${bytes}/${MAXTEXT}</span>
+            </div>
+            <textarea rows="3" maxlength=${MAXTEXT} value=${draft} placeholder=${pick({ fr: 'Texte du sujet', en: 'Topic text' })} onInput=${function (event) { setDraft(event.target.value); }} />
+            <div class="opins__row">
+              <button type="submit" class="opins__primary" disabled=${!draft.trim() || bytes > MAXTEXT}>${published[key] ? pick({ fr: 'Publier', en: 'Publish' }) : pick({ fr: 'Enregistrer', en: 'Save' })}</button>
+            </div>
+          </form>` : null}
+          ${sheet === 'propose' && voice && !manager ? html`<form class="opins__form" onSubmit=${function (event) {
+            event.preventDefault();
+            if (!draft.trim() || bytes > MAXTEXT || !published[key]) return;
+            sendText(chan, 'PROPOSE', draft);
+            setDraft('');
+            setSheet('');
+          }}>
+            <textarea rows="3" maxlength=${MAXTEXT} value=${draft} placeholder=${pick({ fr: 'Proposition pour les opérateurs', en: 'Proposal for the operators' })} onInput=${function (event) { setDraft(event.target.value); }} />
+            <div class="opins__row">
+              <span class="opins__meter">${bytes}/${MAXTEXT}</span>
+              <button type="submit" class="opins__primary" disabled=${!draft.trim() || bytes > MAXTEXT || !published[key]}>${pick({ fr: 'Proposer', en: 'Propose' })}</button>
+            </div>
+          </form>` : null}
+          ${sheet === 'pending' && manager ? html`<div class="opins__form">
+            ${proposals.length ? proposals.map(function (item) {
+              return html`<div class="opins__prop" key=${item.id}>
+                <p><span class="opins__who">${item.nick} · #${item.id}</span><br />${item.text}</p>
+                <div class="opins__row">
+                  <button type="button" class="opins__primary" onClick=${function () { sendPins(chan, 'ACCEPT ' + item.id); }}>${pick({ fr: 'Accepter', en: 'Accept' })}</button>
+                  <button type="button" class="opins__ghost" onClick=${function () { sendPins(chan, 'REJECT ' + item.id); }}>${pick({ fr: 'Refuser', en: 'Reject' })}</button>
+                </div>
+              </div>`;
+            }) : html`<p class="opins__empty">${pick({ fr: 'Aucune proposition en attente.', en: 'No proposal waiting.' })}</p>`}
+          </div>` : null}
+        </section>
+      </div>`;
+    }
+
+    function PinsOverlay() {
+      useSyncExternalStore(subscribe, getRev, getRev);
+      var readyState = useState(false);
+      var ready = readyState[0];
+      var setReady = readyState[1];
+      var chan = activeChannel();
+
+      useEffect(function () {
+        injectCss();
+        if (ensureHost()) setReady(true);
+      });
+
+      useEffect(function () {
+        if (chan) fetchMeta(chan);
+      }, [chan]);
+
+      if (!ready || !hostEl || !chan || (!wantsCard(chan) && !wantsLauncher(chan))) {
+        if (hostEl) hostEl.hidden = true;
+        return null;
+      }
+      hostEl.hidden = false;
+      return orbit.ReactDOM.createPortal(html`<${Panel} key=${norm(chan)} chan=${chan} />`, hostEl);
+    }
+
+    injectCss();
+    orbit.addUi('overlay', function () { return html`<${PinsOverlay} />`; });
+    orbit.addMessageFilter(function (message) {
+      if (!message || message.command !== 'NOTICE') return false;
+      var text = message.text || '';
+      if (text.indexOf('*** ' + CMD + ' :') === 0) return true;
+      return text.indexOf(CMD + ' : ') === 0 && / propose #/.test(text);
+    });
+
+    orbit.on('raw', onRaw);
+    orbit.on('connected', function () {
+      subscribed = false;
+      fetched = Object.create(null);
+      ensureSub();
+      var chan = activeChannel();
+      if (chan) fetchMeta(chan);
+      bump();
+    });
+    orbit.on('buffer.active', function () {
+      var chan = activeChannel();
+      if (chan) fetchMeta(chan);
+      bump();
+    });
+    orbit.on('status', function (status) {
+      if (status === 'registered') {
+        subscribed = false;
+        ensureSub();
+      }
+      bump();
+    });
+  });
+})();

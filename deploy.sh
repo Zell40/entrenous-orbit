@@ -226,6 +226,7 @@ rsync -a --delete --backup --backup-dir="${WEBROOT}.bak" \
   --exclude="/plugins/third/orbit-chanserv/" \
   --exclude="/plugins/third/orbit-memoserv/" \
   --exclude="/plugins/third/orbit-helpdesk/" \
+  --exclude="/plugins/third/orbit-pins/" \
   --exclude="/$FILEHOST_UPLOAD_NAME" \
   --exclude="/filehost-purge.php" \
   --exclude="/$FILEHOST_FILES_DIR" \
@@ -399,6 +400,12 @@ HELPDESK_DIR="plugins/third/orbit-helpdesk"
 mkdir -p "$WEBROOT/$HELPDESK_DIR"
 cp -f "$PLUGINS_REPO/plugins/orbit-helpdesk/orbit-helpdesk.js" \
       "$WEBROOT/$HELPDESK_DIR/"
+
+# Sujets épinglés (m_pins → METADATA entrenous.chat/pin)
+PINS_DIR="plugins/third/orbit-pins"
+mkdir -p "$WEBROOT/$PINS_DIR"
+cp -f "$PLUGINS_REPO/plugins/orbit-pins/orbit-pins.js" \
+      "$WEBROOT/$PINS_DIR/"
 
 # Runtime config + Apache rewrite for /upload
 cp -f "$PLUGINS_REPO/config/config.json" "$WEBROOT/config.json"
