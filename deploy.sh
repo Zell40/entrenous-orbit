@@ -622,11 +622,15 @@ else
   log "WARN: $WEBROOT/sw.js has no orbit cache line — reload banner may miss this deploy"
 fi
 VERSION_PATH="$WEBROOT/version.json" \
+UPDATES_PATH="$WEBROOT/updates.json" \
+ORBIT_REPO_PATH="$ORBIT_REPO" \
+PLUGINS_REPO_PATH="$PLUGINS_REPO" \
 DEPLOY_ID="$DEPLOY_ID" \
 ORBIT_SHORT="$ORBIT_SHORT" \
 PLUGINS_SHORT="$PLUGINS_SHORT" \
 node <<'EOF'
 const fs = require('fs');
+const { execSync } = require('child_process');
 const p = process.env.VERSION_PATH;
 let j = {};
 try { j = JSON.parse(fs.readFileSync(p, 'utf8')); } catch (e) { j = {}; }
@@ -635,6 +639,27 @@ j.plugins = process.env.PLUGINS_SHORT;
 j.id = process.env.DEPLOY_ID;
 if (!j.builtAt) j.builtAt = new Date().toISOString();
 fs.writeFileSync(p, JSON.stringify(j) + '\n');
+
+function notes(repo) {
+  try {
+    const raw = execSync(
+      'git -C ' + JSON.stringify(repo) + ' log -n 12 --no-merges --format=%ad%x09%s --date=short',
+      { encoding: 'utf8' },
+    ).trim();
+    if (!raw) return [];
+    return raw.split(/\r?\n/).map((line) => {
+      const i = line.indexOf('\t');
+      const date = i < 0 ? '' : line.slice(0, i).trim();
+      const subject = (i < 0 ? line : line.slice(i + 1)).trim();
+      return { date, fr: subject, en: subject };
+    }).filter((it) => it.fr);
+  } catch (e) {
+    return [];
+  }
+}
+const items = notes(process.env.ORBIT_REPO_PATH).concat(notes(process.env.PLUGINS_REPO_PATH));
+items.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+fs.writeFileSync(process.env.UPDATES_PATH, JSON.stringify({ items: items.slice(-12) }, null, 2) + '\n');
 EOF
 
 log "deployed orbit=$(cd "$ORBIT_REPO" && git rev-parse --short HEAD) plugins=$(cd "$PLUGINS_REPO" && git rev-parse --short HEAD) webroot=$WEBROOT"
