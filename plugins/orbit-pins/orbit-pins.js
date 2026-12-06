@@ -46,7 +46,6 @@
     var waiting = Object.create(null);
     var note = Object.create(null);
     var noteOk = Object.create(null);
-    var openSlot = Object.create(null);
     var forced = Object.create(null);
     var dismissed = orbit.storage.get('dismissed', {}) || {};
     var hostEl = null;
@@ -454,12 +453,6 @@
       bump();
     }
 
-    function setOpen(chan, slot) {
-      var key = norm(chan);
-      openSlot[key] = openSlot[key] === slot ? '' : slot;
-      bump();
-    }
-
     function ensureHost() {
       var main = document.querySelector('main.main');
       if (!main) return null;
@@ -569,16 +562,10 @@
         '.opins__note--ok{color:var(--opins);font-weight:650}',
         '.opins__list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}',
         '.opins__item{border-radius:12px;background:color-mix(in srgb,var(--bg) 86%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 18%,var(--border))}',
-        '.opins__item.is-open{background:color-mix(in srgb,var(--bg) 92%,var(--opins));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 48%,transparent)}',
-        '.opins__sum{width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;padding:8px 10px;cursor:pointer;display:flex;gap:8px;align-items:center;border-radius:12px}',
-        '.opins__item.is-open .opins__sum{align-items:flex-start}',
+        '.opins__sum{display:flex;gap:8px;align-items:center;padding:8px 10px}',
         '.opins__slot{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--opins) 16%,transparent);color:var(--opins);font-weight:750;font-size:.72rem;flex:none}',
-        '.opins__clip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}',
-        '.opins__item.is-open .opins__clip{white-space:normal}',
-        '.opins__chev{flex:none;width:6px;height:6px;margin-left:auto;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);opacity:.75}',
-        '.opins__item.is-open .opins__chev{margin-top:5px;transform:rotate(-135deg)}',
-        '.opins__body{padding:0 12px 10px 2.55rem}',
-        '.opins__by{margin-top:2px;color:var(--muted);font-size:.78rem}',
+        '.opins__clip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}',
+        '.opins__by{flex:none;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.78rem}',
         '.opins__empty{margin:0;padding:2px 12px 12px;color:var(--muted)}',
         '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border))}',
         '.opins__form textarea,.opins__form select{box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
@@ -658,7 +645,6 @@
       var stored = reserveList(chan);
       var rows = live.length ? live : (manager ? stored : []);
       var proposals = pendingList(key);
-      var open = openSlot[key] || '';
       var bytes = utf8len(draft);
       var showReserve = manager && !published[key] && rows.length > 0;
 
@@ -704,22 +690,16 @@
           ${!published[key] && manager && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Les sujets épinglés sont éteints sur ce salon.', en: 'Pinned topics are off in this channel.' })}</p>` : null}
           ${published[key] && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>` : null}
           ${rows.length ? html`<div class="opins__list">${rows.map(function (row) {
-            var isOpen = open === row.slot;
-            return html`<div class=${'opins__item' + (isOpen ? ' is-open' : '')} key=${row.slot}>
-              <button type="button" class="opins__sum" aria-expanded=${isOpen} onClick=${function () { setOpen(chan, row.slot); setConfirm(''); }}>
+            return html`<div class="opins__item" key=${row.slot}>
+              <div class="opins__sum">
                 <span class="opins__slot">${row.slot}</span>
                 <span class="opins__clip">${row.text}</span>
-                <span class="opins__chev" aria-hidden="true"></span>
-              </button>
-              ${isOpen ? html`<div class="opins__body">
-                ${row.nick ? html`<div class="opins__by">${pick({ fr: 'par', en: 'by' })} ${row.nick}</div>` : null}
-                ${manager ? html`<div class="opins__row">
-                  <button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { chooseSlot(row.slot); setSheet('write'); }}>${iconWrite(15)}</button>
+                ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
+                ${manager ? html`<button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { chooseSlot(row.slot); setSheet('write'); }}>${iconWrite(15)}</button>
                   ${confirm === row.slot
-                    ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); setOpen(chan, ''); }}>${iconCheck(15)}</button>`
-                    : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`}
-                </div>` : null}
-              </div>` : null}
+                    ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); }}>${iconCheck(15)}</button>`
+                    : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`}` : null}
+              </div>
             </div>`;
           })}</div>` : null}
           ${sheet === 'write' && manager ? html`<form class="opins__form" onSubmit=${function (event) {
