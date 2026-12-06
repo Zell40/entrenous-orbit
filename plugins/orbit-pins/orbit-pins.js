@@ -520,35 +520,40 @@
       style.id = 'orbit-pins-css';
       style.textContent = [
         '#orbit-pins-host{flex:0 0 auto;min-width:0}',
-        '.opins{margin-top:16px;padding:0 12px 8px}',
-        '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--accent);cursor:pointer;position:relative}',
-        '.opins__launch:hover{background:color-mix(in srgb,var(--accent) 14%,var(--bg))}',
-        '.opins__mark{display:inline-flex;flex:none;color:var(--accent)}',
-        '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:var(--accent)}',
-        '.opins__card{border:1px solid var(--accent);border-radius:14px;background:color-mix(in srgb,var(--bg) 92%,transparent);overflow:hidden}',
-        '.opins__head{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 12px;flex-wrap:wrap}',
-        '.opins__title{font-weight:750;font-size:.92rem}',
-        '.opins__count{color:var(--muted);font-size:.78rem;font-weight:650}',
+        '.opins{margin-top:16px;padding:0 12px 8px;--opins:#e4572e}',
+        '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--opins);border-radius:12px;background:color-mix(in srgb,var(--opins) 10%,var(--bg));color:var(--opins);cursor:pointer;position:relative}',
+        '.opins__launch:hover{background:color-mix(in srgb,var(--opins) 18%,var(--bg))}',
+        '.opins__mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:7px;color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
+        '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:#fff;box-shadow:0 0 0 1.5px var(--opins)}',
+        '.opins__card{border:1px solid var(--opins);border-radius:16px;background:linear-gradient(180deg,color-mix(in srgb,var(--opins) 8%,var(--bg)),color-mix(in srgb,var(--bg) 96%,transparent));box-shadow:0 10px 24px -16px color-mix(in srgb,var(--opins) 80%,#000);overflow:hidden}',
+        '.opins__head{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 10px;flex-wrap:wrap}',
+        '.opins__title{font-weight:700;font-size:.8rem}',
+        '.opins__count{display:inline-grid;place-items:center;min-width:1.15rem;height:1.15rem;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--opins) 16%,transparent);color:var(--opins);font-size:.7rem;font-weight:750}',
         '.opins__spacer{flex:1}',
-        '.opins__tool,.opins__x{border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:8px;font:inherit;font-weight:650}',
-        '.opins__tool{padding:4px 8px}',
-        '.opins__x{width:32px;height:32px;font-size:1.05rem;line-height:1}',
-        '.opins__tool:hover,.opins__x:hover{background:color-mix(in srgb,var(--accent) 12%,transparent)}',
+        '.opins__tool,.opins__x{border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:999px;font:inherit;font-weight:650}',
+        '.opins__tool{padding:4px 9px;font-size:.75rem;color:var(--ink-2,var(--ink))}',
+        '.opins__x{width:28px;height:28px;font-size:1rem;line-height:1}',
+        '.opins__tool:hover,.opins__x:hover{background:color-mix(in srgb,var(--opins) 12%,transparent);color:var(--ink)}',
         '.opins__note{margin:0;padding:0 12px 8px;color:var(--muted);font-size:.8rem}',
-        '.opins__item{border-top:1px solid var(--border)}',
-        '.opins__sum{width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;padding:8px 12px;cursor:pointer;display:flex;gap:8px;align-items:baseline}',
-        '.opins__slot{color:var(--muted);font-weight:750;font-size:.78rem;flex:none}',
-        '.opins__clip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.opins__list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}',
+        '.opins__item{border-radius:12px;background:color-mix(in srgb,var(--bg) 86%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 18%,var(--border))}',
+        '.opins__item.is-open{background:color-mix(in srgb,var(--bg) 92%,var(--opins));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 48%,transparent)}',
+        '.opins__sum{width:100%;text-align:left;border:0;background:transparent;color:var(--ink);font:inherit;padding:8px 10px;cursor:pointer;display:flex;gap:8px;align-items:center;border-radius:12px}',
+        '.opins__item.is-open .opins__sum{align-items:flex-start}',
+        '.opins__slot{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--opins) 16%,transparent);color:var(--opins);font-weight:750;font-size:.72rem;flex:none}',
+        '.opins__clip{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}',
         '.opins__item.is-open .opins__clip{white-space:normal}',
-        '.opins__body{padding:0 12px 10px}',
-        '.opins__by{margin-top:4px;color:var(--muted);font-size:.78rem}',
+        '.opins__chev{flex:none;width:6px;height:6px;margin-left:auto;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg);opacity:.75}',
+        '.opins__item.is-open .opins__chev{margin-top:5px;transform:rotate(-135deg)}',
+        '.opins__body{padding:0 12px 10px 2.55rem}',
+        '.opins__by{margin-top:2px;color:var(--muted);font-size:.78rem}',
         '.opins__empty{margin:0;padding:2px 12px 12px;color:var(--muted)}',
-        '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid var(--border)}',
+        '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border))}',
         '.opins__form textarea,.opins__form select{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
         '.opins__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
         '.opins__quiet{flex:none;border:0;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted);font:inherit;font-size:.68rem;font-weight:650;line-height:1;padding:4px 8px;border-radius:999px;cursor:pointer}',
         '.opins__quiet:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}',
-        '.opins__quiet.is-off{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}',
+        '.opins__quiet.is-off{color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
         '.opins__primary{border:0;border-radius:10px;padding:8px 12px;font:inherit;font-weight:750;background:var(--accent);color:#fff;cursor:pointer}',
         '.opins__primary:disabled{opacity:.55;cursor:default}',
         '.opins__ghost{border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:transparent;color:var(--ink);font:inherit;font-weight:650;cursor:pointer}',
@@ -634,12 +639,13 @@
           ${showReserve ? html`<p class="opins__note">${pick({ fr: 'Ces sujets ne sont pas encore visibles du salon.', en: 'These topics are not visible to the channel yet.' })}</p>` : null}
           ${!published[key] && manager && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Les sujets épinglés sont éteints sur ce salon.', en: 'Pinned topics are off in this channel.' })}</p>` : null}
           ${published[key] && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>` : null}
-          ${rows.map(function (row) {
+          ${rows.length ? html`<div class="opins__list">${rows.map(function (row) {
             var isOpen = open === row.slot;
             return html`<div class=${'opins__item' + (isOpen ? ' is-open' : '')} key=${row.slot}>
               <button type="button" class="opins__sum" aria-expanded=${isOpen} onClick=${function () { setOpen(chan, row.slot); setConfirm(''); }}>
                 <span class="opins__slot">${row.slot}</span>
                 <span class="opins__clip">${row.text}</span>
+                <span class="opins__chev" aria-hidden="true"></span>
               </button>
               ${isOpen ? html`<div class="opins__body">
                 ${row.nick ? html`<div class="opins__by">${pick({ fr: 'par', en: 'by' })} ${row.nick}</div>` : null}
@@ -651,7 +657,7 @@
                 </div>` : null}
               </div>` : null}
             </div>`;
-          })}
+          })}</div>` : null}
           ${sheet === 'write' && manager ? html`<form class="opins__form" onSubmit=${function (event) {
             event.preventDefault();
             if (!draft.trim() || bytes > MAXTEXT) return;
