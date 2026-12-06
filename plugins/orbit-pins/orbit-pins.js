@@ -493,62 +493,93 @@
       return hostEl;
     }
 
+    function newsBoxes() {
+      var found = [];
+      [
+        'main.main > .orx .orx__chip',
+        'main.main > .orx .orx__bubble',
+        'main.main > .orx .orx__arch',
+        '#orx-stack-layer',
+        '#orx-arch-layer',
+      ].forEach(function (sel) {
+        document.querySelectorAll(sel).forEach(function (el) {
+          if (!el || el.hidden) return;
+          if (!el.getClientRects().length) return;
+          var rect = el.getBoundingClientRect();
+          if (rect.width < 8 || rect.height < 8) return;
+          found.push(rect);
+        });
+      });
+      return found;
+    }
+
     function placeBesideNews() {
       var box = hostEl && hostEl.querySelector('.opins');
       if (!box || box.classList.contains('opins--solo')) {
         if (box) box.style.paddingRight = '';
         return;
       }
-      var chip = document.querySelector('main.main > .orx .orx__chip');
-      if (!chip || !chip.getClientRects().length) {
-        box.style.paddingRight = '';
-        return;
-      }
-      var chipBox = chip.getBoundingClientRect();
       var hostBox = hostEl.getBoundingClientRect();
-      var beside = chipBox.bottom > hostBox.top - 4 && chipBox.top < hostBox.bottom + 4;
-      if (!beside || chipBox.width < 8) {
+      var left = Infinity;
+      newsBoxes().forEach(function (rect) {
+        var beside = rect.bottom > hostBox.top - 4 && rect.top < hostBox.bottom + 4;
+        if (!beside) return;
+        if (rect.left < left) left = rect.left;
+      });
+      if (!isFinite(left)) {
         box.style.paddingRight = '';
         return;
       }
       var gap = 12;
-      var need = Math.ceil(hostBox.right - chipBox.left + gap);
-      var maxPad = Math.floor(hostBox.width * 0.46);
+      var need = Math.ceil(hostBox.right - left + gap);
+      var maxPad = Math.max(12, Math.floor(hostBox.width - 220));
       if (need < 12) need = 12;
       if (need > maxPad) need = maxPad;
       var current = parseFloat(box.style.paddingRight) || 0;
-      if (Math.abs(current - need) < 2) return;
+      if (box.style.paddingRight && Math.abs(current - need) < 2) return;
       box.style.paddingRight = need + 'px';
     }
 
+    function scheduleBeside() {
+      placeBesideNews();
+      if (scheduleBeside.frame) return;
+      scheduleBeside.frame = requestAnimationFrame(function () {
+        scheduleBeside.frame = 0;
+        placeBesideNews();
+      });
+    }
+
     var newsWatch = false;
+    function watchNewsBox(el) {
+      if (!el || el.__pinsWatch) return;
+      el.__pinsWatch = true;
+      new MutationObserver(scheduleBeside).observe(el, {
+        attributes: true,
+        attributeFilter: ['style', 'class', 'hidden'],
+        childList: true,
+        subtree: true,
+      });
+      if (typeof ResizeObserver !== 'undefined') {
+        new ResizeObserver(scheduleBeside).observe(el);
+      }
+    }
+
     function watchNews() {
       if (newsWatch) return;
       newsWatch = true;
-      window.addEventListener('resize', placeBesideNews);
-      window.addEventListener('pointerup', placeBesideNews);
-      var main = document.querySelector('main.main');
-      if (!main || typeof MutationObserver === 'undefined') return;
-      var mo = new MutationObserver(function () {
-        placeBesideNews();
-        var orx = main.querySelector(':scope > .orx');
-        if (!orx || orx.__pinsWatch) return;
-        orx.__pinsWatch = true;
-        new MutationObserver(placeBesideNews).observe(orx, {
-          attributes: true,
-          attributeFilter: ['style', 'class'],
-        });
-      });
-      mo.observe(main, { childList: true });
-      mo.takeRecords();
-      var orxNow = main.querySelector(':scope > .orx');
-      if (orxNow && !orxNow.__pinsWatch) {
-        orxNow.__pinsWatch = true;
-        new MutationObserver(placeBesideNews).observe(orxNow, {
-          attributes: true,
-          attributeFilter: ['style', 'class'],
-        });
+      window.addEventListener('resize', scheduleBeside);
+      window.addEventListener('pointerup', scheduleBeside);
+      function attach() {
+        watchNewsBox(document.querySelector('main.main > .orx'));
+        watchNewsBox(document.getElementById('orx-stack-layer'));
+        watchNewsBox(document.getElementById('orx-arch-layer'));
       }
+      attach();
+      if (typeof MutationObserver === 'undefined') return;
+      new MutationObserver(function () {
+        attach();
+        scheduleBeside();
+      }).observe(document.body, { childList: true });
     }
 
     function injectCss() {
