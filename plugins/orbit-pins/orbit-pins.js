@@ -375,22 +375,26 @@
       }
 
       if (/^Les sujets épinglés sont (déjà )?désactivés sur/.test(body)) {
+        published[key] = false;
         waiting[key] = false;
         bump();
         return;
       }
       if (/^(#\S+) : activé, \d+ sujet/.test(body) || /^(#\S+) : désactivé, \d+ sujet/.test(body)) {
+        published[key] = / : activé,/.test(body);
         waiting[key] = false;
         bump();
         return;
       }
       if (/désactiv/.test(body)) {
+        published[key] = false;
         waiting[key] = false;
         showNote(key, body);
         bump();
         return;
       }
       if (/activés|armés/.test(body)) {
+        published[key] = true;
         waiting[key] = /pas encore publi|marqué enregistré/.test(body);
         showNote(key, body);
         bump();
@@ -655,6 +659,8 @@
         '.opins__prop{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border)}',
         '.opins__prop p{margin:0}',
         '.opins__who{color:var(--muted);font-size:.78rem}',
+        '.opins-admin{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:.75rem;padding-top:.65rem;border-top:1px solid var(--border)}',
+        '.opins-admin__lab{min-width:0;font-size:.86rem;font-weight:650;color:var(--ink)}',
       ].join('');
       document.head.appendChild(style);
     }
@@ -906,6 +912,28 @@
       </div>`;
     }
 
+    function PinsAdminSwitch() {
+      useSyncExternalStore(subscribe, getRev, getRev);
+      var chan = activeChannel();
+      useEffect(function () {
+        if (chan) fetchMeta(chan);
+      }, [chan]);
+      if (!chan || !isManager(chan)) return null;
+      var key = norm(chan);
+      var on = !!published[key];
+      return html`<div class="opins-admin">
+        <span class="opins-admin__lab">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}</span>
+        <button type="button" class=${'switch' + (on ? ' is-on' : '')} role="switch" aria-checked=${on} aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })} onClick=${function () {
+          published[key] = !on;
+          if (!published[key]) pins[key] = {};
+          bump();
+          sendPins(chan, on ? 'OFF' : 'ON');
+        }}>
+          <span class="switch__dot"></span>
+        </button>
+      </div>`;
+    }
+
     function PinsOverlay() {
       useSyncExternalStore(subscribe, getRev, getRev);
       var readyState = useState(false);
@@ -934,6 +962,7 @@
 
     injectCss();
     orbit.addUi('overlay', function () { return html`<${PinsOverlay} />`; });
+    orbit.addUi('chanadmin_topic', function () { return html`<${PinsAdminSwitch} />`; });
     orbit.addMessageFilter(function (message) {
       if (!message || message.command !== 'NOTICE') return false;
       var text = message.text || '';
