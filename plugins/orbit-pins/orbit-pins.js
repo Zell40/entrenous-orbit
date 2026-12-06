@@ -514,11 +514,14 @@
     }
 
     function placeBesideNews() {
-      var box = hostEl && hostEl.querySelector('.opins');
-      if (!box || box.classList.contains('opins--solo')) {
-        if (box) box.style.paddingRight = '';
+      var root = hostEl && hostEl.querySelector('.opins');
+      var card = hostEl && hostEl.querySelector('.opins__card');
+      if (!card || !root || root.classList.contains('opins--solo')) {
+        if (card) card.style.maxWidth = '';
+        if (root) root.style.paddingRight = '';
         return;
       }
+      root.style.paddingRight = '';
       var hostBox = hostEl.getBoundingClientRect();
       var left = Infinity;
       newsBoxes().forEach(function (rect) {
@@ -527,17 +530,14 @@
         if (rect.left < left) left = rect.left;
       });
       if (!isFinite(left)) {
-        box.style.paddingRight = '';
+        card.style.maxWidth = '';
         return;
       }
-      var gap = 12;
-      var need = Math.ceil(hostBox.right - left + gap);
-      var maxPad = Math.max(12, Math.floor(hostBox.width - 220));
-      if (need < 12) need = 12;
-      if (need > maxPad) need = maxPad;
-      var current = parseFloat(box.style.paddingRight) || 0;
-      if (box.style.paddingRight && Math.abs(current - need) < 2) return;
-      box.style.paddingRight = need + 'px';
+      var room = Math.floor(left - hostBox.left - 12 - 58);
+      if (room < 160) room = 160;
+      var next = room + 'px';
+      if (card.style.maxWidth === next) return;
+      card.style.maxWidth = next;
     }
 
     function scheduleBeside() {
@@ -587,19 +587,18 @@
       var style = document.createElement('style');
       style.id = 'orbit-pins-css';
       style.textContent = [
-        '#orbit-pins-host{flex:0 0 auto;min-width:0}',
+        '#orbit-pins-host{flex:0 0 auto;min-width:0;container-type:inline-size}',
         /* Pin alone: float over the transcript. Messages keep their full width
            and scroll underneath, instead of being shortened or pushed down. */
         '#orbit-pins-host:has(.opins--solo){position:relative;z-index:5;height:0;min-height:0;margin:0;padding:0;overflow:visible;pointer-events:none}',
-        '.opins{margin-top:16px;padding:0 12px 8px;--opins:#e4572e;container-type:inline-size}',
-        '.opins--solo{margin:0;padding:0;pointer-events:none}',
-        '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--opins);border-radius:12px;background:color-mix(in srgb,var(--opins) 10%,var(--bg));color:var(--opins);cursor:pointer;position:relative}',
-        '.opins--solo .opins__launch{position:absolute;top:10px;left:12px;z-index:2;margin:0;pointer-events:auto;box-shadow:0 6px 16px -8px rgba(20,30,45,.55)}',
+        '.opins{position:relative;margin-top:0;padding:0 12px 8px;width:max-content;max-width:100%;--opins:#e4572e}',
+        '.opins--solo{margin:0;padding:0;width:0;max-width:none;pointer-events:none}',
+        '.opins__launch{position:absolute;top:10px;left:12px;z-index:2;display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin:0;border:1px solid var(--opins);border-radius:12px;background:color-mix(in srgb,var(--opins) 10%,var(--bg));color:var(--opins);cursor:pointer;pointer-events:auto;box-shadow:0 6px 16px -8px rgba(20,30,45,.35)}',
         '.opins__launch:hover{background:color-mix(in srgb,var(--opins) 18%,var(--bg))}',
         '.opins__n{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--opins);color:#fff;font-size:.62rem;font-weight:750;line-height:16px;text-align:center;box-shadow:0 0 0 2px var(--bg)}',
         '.opins__mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:7px;color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
         '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:#fff;box-shadow:0 0 0 1.5px var(--opins)}',
-        '.opins__card{border:1px solid var(--opins);border-radius:16px;background:linear-gradient(180deg,color-mix(in srgb,var(--opins) 8%,var(--bg)),color-mix(in srgb,var(--bg) 96%,transparent));box-shadow:0 10px 24px -16px color-mix(in srgb,var(--opins) 80%,#000);overflow:hidden}',
+        '.opins__card{margin:10px 0 0 46px;width:max-content;max-width:calc(100% - 58px);border:1px solid var(--opins);border-radius:16px;background:linear-gradient(180deg,color-mix(in srgb,var(--opins) 8%,var(--bg)),color-mix(in srgb,var(--bg) 96%,transparent));box-shadow:0 10px 24px -16px color-mix(in srgb,var(--opins) 80%,#000);overflow:hidden}',
         '.opins__head{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 10px;flex-wrap:nowrap}',
         '.opins__title{font-weight:700;font-size:.8rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.opins__tools{display:flex;align-items:center;gap:2px;flex:none}',
@@ -621,8 +620,11 @@
         '.opins__note--ok{color:var(--opins);font-weight:650}',
         '.opins__list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}',
         '.opins__item{border-radius:12px;background:color-mix(in srgb,var(--bg) 86%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 18%,var(--border))}',
-        '.opins__line{display:flex;align-items:center;gap:2px}',
-        '.opins__sum{flex:1;min-width:0;display:flex;gap:8px;align-items:center;padding:8px 10px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}',
+        '.opins__sizer{height:0;overflow:hidden;visibility:hidden;pointer-events:none;width:max-content}',
+        '.opins__sizer .opins__line{width:max-content}',
+        '.opins__line{display:flex;align-items:center;gap:2px;max-width:100%}',
+        '.opins__sum{flex:1;min-width:0;display:flex;gap:8px;align-items:center;padding:8px 10px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left}',
+        '.opins__sum--btn{cursor:pointer}',
         '.opins__slot{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--opins) 16%,transparent);color:var(--opins);font-weight:750;font-size:.72rem;flex:none}',
         '.opins__clip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}',
         '.opins__item.is-open{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 48%,transparent)}',
@@ -749,6 +751,18 @@
         setDraft(found ? found.text : '');
       }
 
+      var current = rows[0] || null;
+      rows.forEach(function (row) { if (row.slot === open) current = row; });
+      function showNext() {
+        if (rows.length < 2 || !current) return;
+        var index = 0;
+        rows.forEach(function (row, i) { if (row.slot === current.slot) index = i; });
+        openSlot[key] = rows[(index + 1) % rows.length].slot;
+        setConfirm('');
+        setActs('');
+        bump();
+      }
+
       if (!wantsCard(chan)) {
         if (!wantsLauncher(chan)) return null;
         return html`<div class="opins opins--solo">
@@ -760,9 +774,19 @@
       }
 
       return html`<div class="opins">
+        <button type="button" class="opins__launch" onClick=${function () { dismiss(chan); }} title=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })} aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' }) + (rows.length ? ', ' + rows.length : '')}>
+          ${pinIcon()}
+          ${rows.length ? html`<span class="opins__n">${rows.length}</span>` : null}
+        </button>
         <section class="opins__card" aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}>
+          <div class="opins__sizer" aria-hidden="true">${rows.map(function (row) {
+            return html`<div class="opins__line" key=${row.slot}>
+              <span class="opins__slot">${row.slot}</span>
+              <span class="opins__clip">${row.text}</span>
+              ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
+            </div>`;
+          })}</div>
           <div class="opins__head">
-            <span class="opins__mark">${pinIcon(16)}</span>
             ${manager ? (published[key]
               ? html`<button type="button" class="opins__quiet" title=${pick({ fr: 'Désactiver', en: 'Turn off' })} aria-label=${pick({ fr: 'Désactiver', en: 'Turn off' })} onClick=${function () { sendPins(chan, 'OFF'); }}>${iconPower(15)}</button>`
               : html`<button type="button" class="opins__quiet is-off" title=${pick({ fr: 'Activer', en: 'Turn on' })} aria-label=${pick({ fr: 'Activer', en: 'Turn on' })} onClick=${function () { sendPins(chan, 'ON'); }}>${iconPower(15)}</button>`) : null}
@@ -788,8 +812,9 @@
           ${showReserve ? html`<p class="opins__note">${pick({ fr: 'Ces sujets ne sont pas encore visibles du salon.', en: 'These topics are not visible to the channel yet.' })}</p>` : null}
           ${!published[key] && manager && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Les sujets épinglés sont éteints sur ce salon.', en: 'Pinned topics are off in this channel.' })}</p>` : null}
           ${published[key] && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>` : null}
-          ${rows.length ? html`<div class="opins__list">${rows.map(function (row) {
-            var isOpen = open === row.slot;
+          ${rows.length && current ? html`<div class="opins__list">${(function () {
+            var row = current;
+            var canFold = rows.length > 1;
             function editBtn() {
               return html`<button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { chooseSlot(row.slot); setSheet('write'); setActs(''); }}>${iconWrite(15)}</button>`;
             }
@@ -798,24 +823,30 @@
                 ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); setActs(''); }}>${iconCheck(15)}</button>`
                 : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`;
             }
-            return html`<div class=${'opins__item' + (isOpen ? ' is-open' : '')} key=${row.slot}>
+            return html`<div class="opins__item is-open" key=${row.slot}>
               <div class="opins__line">
-                <button type="button" class="opins__sum" aria-expanded=${isOpen} onClick=${function () { setOpen(chan, row.slot); setConfirm(''); setActs(''); }}>
-                  <span class="opins__slot">${row.slot}</span>
-                  <span class="opins__clip">${row.text}</span>
-                  ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
-                  <span class="opins__chev" aria-hidden="true"></span>
-                </button>
+                ${canFold
+                  ? html`<button type="button" class="opins__sum opins__sum--btn" aria-expanded="true" title=${pick({ fr: 'Sujet suivant', en: 'Next topic' })} aria-label=${pick({ fr: 'Sujet suivant', en: 'Next topic' })} onClick=${showNext}>
+                      <span class="opins__slot">${row.slot}</span>
+                      <span class="opins__clip">${row.text}</span>
+                      ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
+                      <span class="opins__chev" aria-hidden="true"></span>
+                    </button>`
+                  : html`<div class="opins__sum">
+                      <span class="opins__slot">${row.slot}</span>
+                      <span class="opins__clip">${row.text}</span>
+                      ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
+                    </div>`}
                 ${manager ? html`<div class="opins__rowacts">${editBtn()}${delBtn()}</div>` : null}
               </div>
-              ${isOpen ? html`<div class="opins__body">
+              <div class="opins__body">
                 ${row.nick ? html`<span class="opins__by--fold">${row.nick}</span>` : html`<span class="opins__by--fold"></span>`}
                 ${manager ? html`<div class="opins__phoneacts">
                   ${acts === row.slot ? html`${editBtn()}${delBtn()}` : html`<button type="button" class="opins__mini" title=${pick({ fr: 'Actions du sujet', en: 'Topic actions' })} aria-label=${pick({ fr: 'Actions du sujet', en: 'Topic actions' })} onClick=${function () { setActs(row.slot); }}>${iconDots(16)}</button>`}
                 </div>` : null}
-              </div>` : null}
+              </div>
             </div>`;
-          })}</div>` : null}
+          })()}</div>` : null}
           ${sheet === 'write' && manager ? html`<form class="opins__form" onSubmit=${function (event) {
             event.preventDefault();
             if (!draft.trim() || bytes > MAXTEXT) return;
