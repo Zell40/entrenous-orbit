@@ -46,6 +46,7 @@
     var waiting = Object.create(null);
     var note = Object.create(null);
     var noteOk = Object.create(null);
+    var openSlot = Object.create(null);
     var forced = Object.create(null);
     var dismissed = orbit.storage.get('dismissed', {}) || {};
     var hostEl = null;
@@ -444,6 +445,12 @@
       bump();
     }
 
+    function setOpen(chan, slot) {
+      var key = norm(chan);
+      openSlot[key] = openSlot[key] === slot ? '' : slot;
+      bump();
+    }
+
     function reopen(chan) {
       var key = norm(chan);
       delete dismissed[key];
@@ -536,7 +543,7 @@
         /* Pin alone: float over the transcript. Messages keep their full width
            and scroll underneath, instead of being shortened or pushed down. */
         '#orbit-pins-host:has(.opins--solo){position:relative;z-index:5;height:0;min-height:0;margin:0;padding:0;overflow:visible;pointer-events:none}',
-        '.opins{margin-top:16px;padding:0 12px 8px;--opins:#e4572e}',
+        '.opins{margin-top:16px;padding:0 12px 8px;--opins:#e4572e;container-type:inline-size}',
         '.opins--solo{margin:0;padding:0;pointer-events:none}',
         '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--opins);border-radius:12px;background:color-mix(in srgb,var(--opins) 10%,var(--bg));color:var(--opins);cursor:pointer;position:relative}',
         '.opins--solo .opins__launch{position:absolute;top:10px;left:12px;z-index:2;margin:0;pointer-events:auto;box-shadow:0 6px 16px -8px rgba(20,30,45,.55)}',
@@ -544,11 +551,14 @@
         '.opins__mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:7px;color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
         '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:#fff;box-shadow:0 0 0 1.5px var(--opins)}',
         '.opins__card{border:1px solid var(--opins);border-radius:16px;background:linear-gradient(180deg,color-mix(in srgb,var(--opins) 8%,var(--bg)),color-mix(in srgb,var(--bg) 96%,transparent));box-shadow:0 10px 24px -16px color-mix(in srgb,var(--opins) 80%,#000);overflow:hidden}',
-        '.opins__head{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 10px;flex-wrap:wrap}',
-        '.opins__title{font-weight:700;font-size:.8rem}',
+        '.opins__head{display:flex;align-items:center;gap:8px;padding:10px 8px 8px 10px;flex-wrap:nowrap}',
+        '.opins__title{font-weight:700;font-size:.8rem;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.opins__tools{display:flex;align-items:center;gap:2px;flex:none}',
+        '.opins__menu{display:none}',
         '.opins__count{display:inline-grid;place-items:center;min-width:1.15rem;height:1.15rem;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--opins) 16%,transparent);color:var(--opins);font-size:.7rem;font-weight:750}',
         '.opins__spacer{flex:1}',
         '.opins__tool,.opins__x,.opins__quiet,.opins__mini{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--ink-2,var(--muted));cursor:pointer}',
+        '.opins__tool.opins__more{display:none}',
         '.opins__tool.is-on,.opins__quiet:not(.is-off){color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
         '.opins__tool:hover,.opins__x:hover,.opins__quiet:hover,.opins__mini:hover{background:color-mix(in srgb,var(--opins) 12%,transparent);color:var(--ink)}',
         '.opins__mini.is-danger{color:var(--danger,#dc2626)}',
@@ -562,10 +572,29 @@
         '.opins__note--ok{color:var(--opins);font-weight:650}',
         '.opins__list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}',
         '.opins__item{border-radius:12px;background:color-mix(in srgb,var(--bg) 86%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 18%,var(--border))}',
-        '.opins__sum{display:flex;gap:8px;align-items:center;padding:8px 10px}',
+        '.opins__line{display:flex;align-items:center;gap:2px}',
+        '.opins__sum{flex:1;min-width:0;display:flex;gap:8px;align-items:center;padding:8px 10px;border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;cursor:pointer}',
         '.opins__slot{display:inline-grid;place-items:center;min-width:1.35rem;height:1.35rem;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--opins) 16%,transparent);color:var(--opins);font-weight:750;font-size:.72rem;flex:none}',
         '.opins__clip{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.35}',
+        '.opins__item.is-open{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 48%,transparent)}',
+        '.opins__item.is-open .opins__clip{white-space:normal}',
+        '.opins__chev{flex:none;align-self:center;width:7px;height:7px;border-right:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted);transform:rotate(45deg)}',
+        '.opins__item.is-open .opins__chev{transform:rotate(-135deg)}',
+        '.opins__item.is-open .opins__sum{align-items:flex-start}',
+        '.opins__rowacts{display:flex;flex:none;padding-right:4px}',
         '.opins__by{flex:none;max-width:34%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:.78rem}',
+        '.opins__by--fold,.opins__phoneacts{display:none}',
+        '.opins__menu button{display:flex;width:100%;align-items:center;gap:8px;border:0;background:transparent;color:var(--ink);font:inherit;font-size:.84rem;font-weight:650;text-align:left;padding:8px 10px;border-radius:8px;cursor:pointer}',
+        '.opins__menu button:hover{background:color-mix(in srgb,var(--opins) 12%,transparent)}',
+        '@container (max-width: 540px){',
+        '.opins__tools,.opins__quiet,.opins__rowacts,.opins__by{display:none}',
+        '.opins__tool.opins__more{display:inline-flex}',
+        '.opins__menu{display:flex;flex-direction:column;gap:2px;margin:0 10px 8px;padding:4px;border-radius:12px;background:color-mix(in srgb,var(--bg) 90%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 24%,var(--border))}',
+        '.opins__item.is-open .opins__body{display:flex;align-items:center;gap:8px;padding:0 8px 8px 12px}',
+        '.opins__item.is-open .opins__by--fold{display:block;flex:1;min-width:0;color:var(--muted);font-size:.78rem}',
+        '.opins__item.is-open .opins__phoneacts{display:flex;flex:none;position:relative}',
+        '}',
+        '.opins__body{display:none}',
         '.opins__empty{margin:0;padding:2px 12px 12px;color:var(--muted)}',
         '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border))}',
         '.opins__form textarea,.opins__form select{box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
@@ -622,6 +651,11 @@
       return strokeIcon(px || 15, html`<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M7 7l1 13h8l1-13"/>`);
     }
 
+    function iconDots(px) {
+      var n = px || 16;
+      return html`<svg viewBox="0 0 24 24" width=${n} height=${n} aria-hidden="true" fill="currentColor"><circle cx="6" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="18" cy="12" r="1.7"/></svg>`;
+    }
+
     function Panel(props) {
       var chan = props.chan;
       var key = norm(chan);
@@ -645,7 +679,14 @@
       var stored = reserveList(chan);
       var rows = live.length ? live : (manager ? stored : []);
       var proposals = pendingList(key);
+      var open = openSlot[key] || '';
       var bytes = utf8len(draft);
+      var menuState = useState(false);
+      var menu = menuState[0];
+      var setMenu = menuState[1];
+      var actsState = useState('');
+      var acts = actsState[0];
+      var setActs = actsState[1];
       var showReserve = manager && !published[key] && rows.length > 0;
 
       useEffect(function () {
@@ -679,27 +720,51 @@
             <span class="opins__title">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}</span>
             <span class="opins__count">${rows.length}</span>
             <span class="opins__spacer"></span>
-            ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'write' ? ' is-on' : '')} title=${pick({ fr: 'Écrire', en: 'Write' })} aria-label=${pick({ fr: 'Écrire', en: 'Write' })} onClick=${function () { setSheet(sheet === 'write' ? '' : 'write'); }}>${iconWrite(16)}</button>` : null}
-            ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'pending' ? ' is-on' : '')} title=${pick({ fr: 'Propositions', en: 'Proposals' })} aria-label=${pick({ fr: 'Propositions', en: 'Proposals' })} onClick=${function () { setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}${proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
-            ${voice && !manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'propose' ? ' is-on' : '')} title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}</button>` : null}
+            <div class="opins__tools">
+              ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'write' ? ' is-on' : '')} title=${pick({ fr: 'Écrire', en: 'Write' })} aria-label=${pick({ fr: 'Écrire', en: 'Write' })} onClick=${function () { setSheet(sheet === 'write' ? '' : 'write'); }}>${iconWrite(16)}</button>` : null}
+              ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'pending' ? ' is-on' : '')} title=${pick({ fr: 'Propositions', en: 'Proposals' })} aria-label=${pick({ fr: 'Propositions', en: 'Proposals' })} onClick=${function () { setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}${proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
+              ${voice && !manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'propose' ? ' is-on' : '')} title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}</button>` : null}
+            </div>
+            ${(manager || (voice && !manager)) ? html`<button type="button" class=${'opins__tool opins__more' + (menu ? ' is-on' : '')} title=${pick({ fr: 'Actions', en: 'Actions' })} aria-label=${pick({ fr: 'Actions', en: 'Actions' })} aria-expanded=${menu} onClick=${function () { setMenu(!menu); }}>${iconDots(16)}${manager && proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
             <button type="button" class="opins__x" onClick=${function () { dismiss(chan); }} title=${pick({ fr: 'Masquer', en: 'Hide' })} aria-label=${pick({ fr: 'Masquer les sujets épinglés', en: 'Hide pinned topics' })}>${iconX(15)}</button>
           </div>
+          ${menu ? html`<div class="opins__menu">
+            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); sendPins(chan, published[key] ? 'OFF' : 'ON'); }}>${iconPower(15)}<span>${published[key] ? pick({ fr: 'Désactiver', en: 'Turn off' }) : pick({ fr: 'Activer', en: 'Turn on' })}</span></button>` : null}
+            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'write' ? '' : 'write'); }}>${iconWrite(16)}<span>${pick({ fr: 'Écrire', en: 'Write' })}</span></button>` : null}
+            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}<span>${pick({ fr: 'Propositions', en: 'Proposals' })}${proposals.length ? ' ' + proposals.length : ''}</span></button>` : null}
+            ${voice && !manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}<span>${pick({ fr: 'Proposer', en: 'Propose' })}</span></button>` : null}
+          </div>` : null}
           ${note[key] ? html`<p class=${'opins__note' + (noteOk[key] ? ' opins__note--ok' : '')}>${note[key]}</p>` : null}
           ${waiting[key] ? html`<p class="opins__note">${pick({ fr: 'En attente : le salon n’est pas encore publié.', en: 'Waiting: this channel is not published yet.' })}</p>` : null}
           ${showReserve ? html`<p class="opins__note">${pick({ fr: 'Ces sujets ne sont pas encore visibles du salon.', en: 'These topics are not visible to the channel yet.' })}</p>` : null}
           ${!published[key] && manager && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Les sujets épinglés sont éteints sur ce salon.', en: 'Pinned topics are off in this channel.' })}</p>` : null}
           ${published[key] && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>` : null}
           ${rows.length ? html`<div class="opins__list">${rows.map(function (row) {
-            return html`<div class="opins__item" key=${row.slot}>
-              <div class="opins__sum">
-                <span class="opins__slot">${row.slot}</span>
-                <span class="opins__clip">${row.text}</span>
-                ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
-                ${manager ? html`<button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { chooseSlot(row.slot); setSheet('write'); }}>${iconWrite(15)}</button>
-                  ${confirm === row.slot
-                    ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); }}>${iconCheck(15)}</button>`
-                    : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`}` : null}
+            var isOpen = open === row.slot;
+            function editBtn() {
+              return html`<button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { chooseSlot(row.slot); setSheet('write'); setActs(''); }}>${iconWrite(15)}</button>`;
+            }
+            function delBtn() {
+              return confirm === row.slot
+                ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); setActs(''); }}>${iconCheck(15)}</button>`
+                : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`;
+            }
+            return html`<div class=${'opins__item' + (isOpen ? ' is-open' : '')} key=${row.slot}>
+              <div class="opins__line">
+                <button type="button" class="opins__sum" aria-expanded=${isOpen} onClick=${function () { setOpen(chan, row.slot); setConfirm(''); setActs(''); }}>
+                  <span class="opins__slot">${row.slot}</span>
+                  <span class="opins__clip">${row.text}</span>
+                  ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
+                  <span class="opins__chev" aria-hidden="true"></span>
+                </button>
+                ${manager ? html`<div class="opins__rowacts">${editBtn()}${delBtn()}</div>` : null}
               </div>
+              ${isOpen ? html`<div class="opins__body">
+                ${row.nick ? html`<span class="opins__by--fold">${row.nick}</span>` : html`<span class="opins__by--fold"></span>`}
+                ${manager ? html`<div class="opins__phoneacts">
+                  ${acts === row.slot ? html`${editBtn()}${delBtn()}` : html`<button type="button" class="opins__mini" title=${pick({ fr: 'Actions du sujet', en: 'Topic actions' })} aria-label=${pick({ fr: 'Actions du sujet', en: 'Topic actions' })} onClick=${function () { setActs(row.slot); }}>${iconDots(16)}</button>`}
+                </div>` : null}
+              </div>` : null}
             </div>`;
           })}</div>` : null}
           ${sheet === 'write' && manager ? html`<form class="opins__form" onSubmit=${function (event) {

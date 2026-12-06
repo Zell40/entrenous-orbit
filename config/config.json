@@ -241,7 +241,7 @@
     "/app/plugins/third/orbit-callerid/orbit-callerid.js?v=60",
     "/app/plugins/third/orbit-asl/orbit-asl.js?v=2",
     "/app/plugins/third/orbit-memoserv/orbit-memoserv.js?v=26",
-    "/app/plugins/third/orbit-pins/orbit-pins.js?v=8"
+    "/app/plugins/third/orbit-pins/orbit-pins.js?v=9"
   ],
   "memoserv": {
     "service": "Message"
