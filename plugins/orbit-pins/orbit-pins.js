@@ -200,6 +200,15 @@
       orbit.irc.send(CMD + ' ' + chan + ' ' + verb + ' :' + clean);
     }
 
+    var authorWait = Object.create(null);
+    function requestAuthors(chan) {
+      var key = norm(chan);
+      var now = Date.now();
+      if (authorWait[key] && now - authorWait[key] < 3000) return;
+      authorWait[key] = now;
+      sendPins(chan, 'LIST');
+    }
+
     function refreshOps(chan) {
       sendPins(chan, 'STATUS');
       sendPins(chan, 'LIST');
@@ -222,7 +231,9 @@
       if (cleared || !value) delete map[slot];
       else {
         var known = reserve[chan] && reserve[chan][slot] && reserve[chan][slot].nick;
-        map[slot] = { text: value, nick: (map[slot] && map[slot].nick) || known || '' };
+        var nick = (map[slot] && map[slot].nick) || known || '';
+        map[slot] = { text: value, nick: nick };
+        if (!nick) requestAuthors(target);
       }
       bump();
     }
@@ -352,8 +363,14 @@
       }
       var accepted = body.match(/^Proposition (\d+) acceptée comme sujet (\d+)/);
       if (accepted) {
+        var kept = null;
+        (pending[key] || []).forEach(function (item) {
+          if (String(item.id) === String(accepted[1])) kept = item;
+        });
+        if (kept && kept.nick) rememberPin(chan, accepted[2], kept.text, kept.nick);
         dropPending(chan, accepted[1]);
         showNote(key, body);
+        requestAuthors(chan);
         bump();
         return;
       }
@@ -548,6 +565,7 @@
         '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--opins);border-radius:12px;background:color-mix(in srgb,var(--opins) 10%,var(--bg));color:var(--opins);cursor:pointer;position:relative}',
         '.opins--solo .opins__launch{position:absolute;top:10px;left:12px;z-index:2;margin:0;pointer-events:auto;box-shadow:0 6px 16px -8px rgba(20,30,45,.55)}',
         '.opins__launch:hover{background:color-mix(in srgb,var(--opins) 18%,var(--bg))}',
+        '.opins__n{position:absolute;top:-5px;right:-5px;min-width:16px;height:16px;padding:0 4px;border-radius:99px;background:var(--opins);color:#fff;font-size:.62rem;font-weight:750;line-height:16px;text-align:center;box-shadow:0 0 0 2px var(--bg)}',
         '.opins__mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:7px;color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
         '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:#fff;box-shadow:0 0 0 1.5px var(--opins)}',
         '.opins__card{border:1px solid var(--opins);border-radius:16px;background:linear-gradient(180deg,color-mix(in srgb,var(--opins) 8%,var(--bg)),color-mix(in srgb,var(--bg) 96%,transparent));box-shadow:0 10px 24px -16px color-mix(in srgb,var(--opins) 80%,#000);overflow:hidden}',
@@ -703,9 +721,9 @@
       if (!wantsCard(chan)) {
         if (!wantsLauncher(chan)) return null;
         return html`<div class="opins opins--solo">
-          <button type="button" class="opins__launch" onClick=${function () { reopen(chan); }} aria-label=${pick({ fr: 'Afficher les sujets épinglés', en: 'Show pinned topics' })}>
+          <button type="button" class="opins__launch" onClick=${function () { reopen(chan); }} title=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })} aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' }) + (live.length ? ', ' + live.length : '')}>
             ${pinIcon()}
-            ${manager && proposals.length ? html`<span class="opins__dot" />` : null}
+            ${live.length ? html`<span class="opins__n">${live.length}</span>` : null}
           </button>
         </div>`;
       }
@@ -804,7 +822,7 @@
           ${sheet === 'pending' && manager ? html`<div class="opins__form">
             ${proposals.length ? proposals.map(function (item) {
               return html`<div class="opins__prop" key=${item.id}>
-                <p><span class="opins__who">${item.nick} · #${item.id}</span><br />${item.text}</p>
+                <p><span class="opins__who">${item.nick ? pick({ fr: 'par', en: 'by' }) + ' ' + item.nick : pick({ fr: 'pseudo inconnu', en: 'unknown nick' })}</span><br />${item.text}</p>
                 <div class="opins__row">
                   <button type="button" class="opins__mini is-ok" title=${pick({ fr: 'Accepter', en: 'Accept' })} aria-label=${pick({ fr: 'Accepter', en: 'Accept' })} onClick=${function () { sendPins(chan, 'ACCEPT ' + item.id); }}>${iconCheck(16)}</button>
                   <button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Refuser', en: 'Reject' })} aria-label=${pick({ fr: 'Refuser', en: 'Reject' })} onClick=${function () { sendPins(chan, 'REJECT ' + item.id); }}>${iconX(15)}</button>
