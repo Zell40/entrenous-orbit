@@ -660,7 +660,10 @@
         '.opins__prop p{margin:0}',
         '.opins__who{color:var(--muted);font-size:.78rem}',
         '.opins-admin{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:.75rem;padding-top:.65rem;border-top:1px solid var(--border)}',
-        '.opins-admin__lab{min-width:0;font-size:.86rem;font-weight:650;color:var(--ink)}',
+        '.opins-admin__lab{position:relative;display:inline-flex;align-items:center;gap:.35rem;min-width:0;margin:0;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}',
+        '.opins-admin__info{display:inline-grid;place-items:center;width:15px;height:15px;padding:0;border:1px solid currentColor;border-radius:50%;background:transparent;color:var(--muted);font:italic 750 .68rem/1 Georgia,serif;letter-spacing:0;text-transform:none;cursor:pointer}',
+        '.opins-admin__info:hover,.opins-admin__info.is-on{color:var(--ink);background:color-mix(in srgb,var(--muted) 14%,transparent)}',
+        '.opins-admin__tip{position:absolute;z-index:8;left:0;top:calc(100% + 8px);width:min(280px,72vw);margin:0;padding:.5rem .65rem;border-radius:10px;background:var(--ink);color:var(--bg);font:550 .78rem/1.4 var(--font,inherit);letter-spacing:0;text-transform:none;box-shadow:0 10px 24px rgba(20,30,45,.22)}',
       ].join('');
       document.head.appendChild(style);
     }
@@ -915,19 +918,50 @@
     function PinsAdminSwitch() {
       useSyncExternalStore(subscribe, getRev, getRev);
       var chan = activeChannel();
+      var hoverState = useState(false);
+      var hover = hoverState[0];
+      var setHover = hoverState[1];
+      var lockState = useState(false);
+      var locked = lockState[0];
+      var setLocked = lockState[1];
+      var tip = hover || locked;
       useEffect(function () {
         if (chan) fetchMeta(chan);
       }, [chan]);
+      useEffect(function () {
+        if (!locked) return undefined;
+        function close(event) {
+          var node = event.target;
+          if (node && node.closest && node.closest('.opins-admin__info, .opins-admin__tip')) return;
+          setLocked(false);
+        }
+        document.addEventListener('pointerdown', close);
+        return function () { document.removeEventListener('pointerdown', close); };
+      }, [locked]);
       if (!chan || !isManager(chan)) return null;
       var key = norm(chan);
       var on = !!published[key];
+      var help = pick({
+        fr: 'Messages courts affichés en haut du salon, sous le thème, visibles par tout le monde. Les opérateurs les écrivent, les voix peuvent en proposer. Ils ne remplacent pas le thème.',
+        en: 'Short notes shown at the top of the channel, under the theme, visible to everyone. Operators write them, voiced users can propose one. They do not replace the theme.',
+      });
       return html`<div class="opins-admin">
-        <span class="opins-admin__lab">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}</span>
+        <span class="opins-admin__lab">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}
+          <button type="button" class=${'opins-admin__info' + (tip ? ' is-on' : '')} aria-label=${pick({ fr: 'À propos des sujets épinglés', en: 'About pinned topics' })} aria-expanded=${tip} onPointerEnter=${function (event) { if (event.pointerType !== 'touch') setHover(true); }} onPointerLeave=${function (event) { if (event.pointerType !== 'touch') setHover(false); }} onClick=${function (event) { event.preventDefault(); event.stopPropagation(); setLocked(!locked); }}>i</button>
+          ${tip ? html`<span class="opins-admin__tip" role="tooltip">${help}</span>` : null}
+        </span>
         <button type="button" class=${'switch' + (on ? ' is-on' : '')} role="switch" aria-checked=${on} aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })} onClick=${function () {
-          published[key] = !on;
-          if (!published[key]) pins[key] = {};
-          bump();
-          sendPins(chan, on ? 'OFF' : 'ON');
+          if (on) {
+            published[key] = false;
+            pins[key] = {};
+            forced[key] = false;
+            bump();
+            sendPins(chan, 'OFF');
+            return;
+          }
+          published[key] = true;
+          reopen(chan);
+          sendPins(chan, 'ON');
         }}>
           <span class="switch__dot"></span>
         </button>
