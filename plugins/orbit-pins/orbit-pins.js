@@ -555,10 +555,16 @@
         '.opins__title{font-weight:700;font-size:.8rem}',
         '.opins__count{display:inline-grid;place-items:center;min-width:1.15rem;height:1.15rem;padding:0 5px;border-radius:999px;background:color-mix(in srgb,var(--opins) 16%,transparent);color:var(--opins);font-size:.7rem;font-weight:750}',
         '.opins__spacer{flex:1}',
-        '.opins__tool,.opins__x{border:0;background:transparent;color:var(--ink);cursor:pointer;border-radius:999px;font:inherit;font-weight:650}',
-        '.opins__tool{padding:4px 9px;font-size:.75rem;color:var(--ink-2,var(--ink))}',
-        '.opins__x{width:28px;height:28px;font-size:1rem;line-height:1}',
-        '.opins__tool:hover,.opins__x:hover{background:color-mix(in srgb,var(--opins) 12%,transparent);color:var(--ink)}',
+        '.opins__tool,.opins__x,.opins__quiet,.opins__mini{position:relative;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:8px;background:transparent;color:var(--ink-2,var(--muted));cursor:pointer}',
+        '.opins__tool.is-on,.opins__quiet:not(.is-off){color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
+        '.opins__tool:hover,.opins__x:hover,.opins__quiet:hover,.opins__mini:hover{background:color-mix(in srgb,var(--opins) 12%,transparent);color:var(--ink)}',
+        '.opins__mini.is-danger{color:var(--danger,#dc2626)}',
+        '.opins__mini.is-danger:hover{color:var(--danger,#dc2626);background:color-mix(in srgb,var(--danger,#dc2626) 12%,transparent)}',
+        '.opins__mini.is-ok{color:#1a7f4b}',
+        '.opins__mini.is-ok:hover{color:#1a7f4b;background:color-mix(in srgb,#1a7f4b 12%,transparent)}',
+        '.opins__badge{position:absolute;top:1px;right:1px;min-width:14px;height:14px;padding:0 3px;border-radius:99px;background:var(--opins);color:#fff;font-size:.6rem;font-weight:750;line-height:14px;text-align:center}',
+        '.opins__send{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:0;border-radius:50%;background:var(--opins);color:#fff;cursor:pointer;flex:none}',
+        '.opins__send:disabled{opacity:.4;cursor:default}',
         '.opins__note{margin:0;padding:0 12px 8px;color:var(--muted);font-size:.8rem}',
         '.opins__note--ok{color:var(--opins);font-weight:650}',
         '.opins__list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}',
@@ -575,15 +581,11 @@
         '.opins__by{margin-top:2px;color:var(--muted);font-size:.78rem}',
         '.opins__empty{margin:0;padding:2px 12px 12px;color:var(--muted)}',
         '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border))}',
-        '.opins__form textarea,.opins__form select{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
+        '.opins__form textarea,.opins__form select{box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
+        '.opins__form textarea{width:100%}',
+        '.opins__form select{width:auto;min-width:4.2rem}',
         '.opins__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
-        '.opins__quiet{flex:none;border:0;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted);font:inherit;font-size:.68rem;font-weight:650;line-height:1;padding:4px 8px;border-radius:999px;cursor:pointer}',
-        '.opins__quiet:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}',
-        '.opins__quiet.is-off{color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
-        '.opins__primary{border:0;border-radius:10px;padding:8px 12px;font:inherit;font-weight:750;background:var(--accent);color:#fff;cursor:pointer}',
-        '.opins__primary:disabled{opacity:.55;cursor:default}',
-        '.opins__ghost{border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:transparent;color:var(--ink);font:inherit;font-weight:650;cursor:pointer}',
-        '.opins__danger{color:var(--danger,#dc2626)}',
+        '.opins__quiet.is-off{color:var(--muted);background:transparent}',
         '.opins__prop{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border)}',
         '.opins__prop p{margin:0}',
         '.opins__who{color:var(--muted);font-size:.78rem}',
@@ -595,6 +597,42 @@
     function pinIcon(size) {
       var px = size || 18;
       return html`<svg viewBox="0 0 24 24" width=${px} height=${px} aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5h6l-.8 5.2 2.3 2.3H7.5l2.3-2.3z" stroke="none"/><path d="M12 12v7.5" fill="none"/></svg>`;
+    }
+
+    function strokeIcon(px, inner) {
+      return html`<svg viewBox="0 0 24 24" width=${px} height=${px} aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+    }
+
+    function iconWrite(px) {
+      return strokeIcon(px || 16, html`<path d="M12 20h8"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4z"/>`);
+    }
+
+    function iconInbox(px) {
+      return strokeIcon(px || 16, html`<path d="M4 13l2.2-7h11.6L20 13"/><path d="M4 13v6h16v-6"/><path d="M4 13h4.2a2 2 0 0 0 1.8 1h4a2 2 0 0 0 1.8-1H20"/>`);
+    }
+
+    function iconPlus(px) {
+      return strokeIcon(px || 16, html`<path d="M12 5v14"/><path d="M5 12h14"/>`);
+    }
+
+    function iconPower(px) {
+      return strokeIcon(px || 16, html`<path d="M12 3v8"/><path d="M7.2 6.2a7 7 0 1 0 9.6 0"/>`);
+    }
+
+    function iconX(px) {
+      return strokeIcon(px || 16, html`<path d="M6 6l12 12"/><path d="M18 6L6 18"/>`);
+    }
+
+    function iconSend(px) {
+      return strokeIcon(px || 15, html`<path d="M4.5 11.5 19 5l-6.5 14.5-2.2-6.3z"/><path d="M10.3 13.2 19 5"/>`);
+    }
+
+    function iconCheck(px) {
+      return strokeIcon(px || 16, html`<path d="M5 12.5 9.5 17 19 7"/>`);
+    }
+
+    function iconTrash(px) {
+      return strokeIcon(px || 15, html`<path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M7 7l1 13h8l1-13"/>`);
     }
 
     function Panel(props) {
@@ -650,15 +688,15 @@
           <div class="opins__head">
             <span class="opins__mark">${pinIcon(16)}</span>
             ${manager ? (published[key]
-              ? html`<button type="button" class="opins__quiet" onClick=${function () { sendPins(chan, 'OFF'); }}>${pick({ fr: 'Désactiver', en: 'Turn off' })}</button>`
-              : html`<button type="button" class="opins__quiet is-off" onClick=${function () { sendPins(chan, 'ON'); }}>${pick({ fr: 'Activer', en: 'Turn on' })}</button>`) : null}
+              ? html`<button type="button" class="opins__quiet" title=${pick({ fr: 'Désactiver', en: 'Turn off' })} aria-label=${pick({ fr: 'Désactiver', en: 'Turn off' })} onClick=${function () { sendPins(chan, 'OFF'); }}>${iconPower(15)}</button>`
+              : html`<button type="button" class="opins__quiet is-off" title=${pick({ fr: 'Activer', en: 'Turn on' })} aria-label=${pick({ fr: 'Activer', en: 'Turn on' })} onClick=${function () { sendPins(chan, 'ON'); }}>${iconPower(15)}</button>`) : null}
             <span class="opins__title">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}</span>
             <span class="opins__count">${rows.length}</span>
             <span class="opins__spacer"></span>
-            ${manager ? html`<button type="button" class="opins__tool" onClick=${function () { setSheet(sheet === 'write' ? '' : 'write'); }}>${pick({ fr: 'Écrire', en: 'Write' })}</button>` : null}
-            ${manager ? html`<button type="button" class="opins__tool" onClick=${function () { setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${pick({ fr: 'Propositions', en: 'Proposals' })}${proposals.length ? ' ' + proposals.length : ''}</button>` : null}
-            ${voice && !manager ? html`<button type="button" class="opins__tool" onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${pick({ fr: 'Proposer', en: 'Propose' })}</button>` : null}
-            <button type="button" class="opins__x" onClick=${function () { dismiss(chan); }} aria-label=${pick({ fr: 'Masquer les sujets épinglés', en: 'Hide pinned topics' })}>×</button>
+            ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'write' ? ' is-on' : '')} title=${pick({ fr: 'Écrire', en: 'Write' })} aria-label=${pick({ fr: 'Écrire', en: 'Write' })} onClick=${function () { setSheet(sheet === 'write' ? '' : 'write'); }}>${iconWrite(16)}</button>` : null}
+            ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'pending' ? ' is-on' : '')} title=${pick({ fr: 'Propositions', en: 'Proposals' })} aria-label=${pick({ fr: 'Propositions', en: 'Proposals' })} onClick=${function () { setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}${proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
+            ${voice && !manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'propose' ? ' is-on' : '')} title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}</button>` : null}
+            <button type="button" class="opins__x" onClick=${function () { dismiss(chan); }} title=${pick({ fr: 'Masquer', en: 'Hide' })} aria-label=${pick({ fr: 'Masquer les sujets épinglés', en: 'Hide pinned topics' })}>${iconX(15)}</button>
           </div>
           ${note[key] ? html`<p class=${'opins__note' + (noteOk[key] ? ' opins__note--ok' : '')}>${note[key]}</p>` : null}
           ${waiting[key] ? html`<p class="opins__note">${pick({ fr: 'En attente : le salon n’est pas encore publié.', en: 'Waiting: this channel is not published yet.' })}</p>` : null}
@@ -676,10 +714,10 @@
               ${isOpen ? html`<div class="opins__body">
                 ${row.nick ? html`<div class="opins__by">${pick({ fr: 'par', en: 'by' })} ${row.nick}</div>` : null}
                 ${manager ? html`<div class="opins__row">
-                  <button type="button" class="opins__ghost" onClick=${function () { chooseSlot(row.slot); setSheet('write'); }}>${pick({ fr: 'Modifier', en: 'Edit' })}</button>
+                  <button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { chooseSlot(row.slot); setSheet('write'); }}>${iconWrite(15)}</button>
                   ${confirm === row.slot
-                    ? html`<button type="button" class="opins__ghost opins__danger" onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); setOpen(chan, ''); }}>${pick({ fr: 'Confirmer', en: 'Confirm' })}</button>`
-                    : html`<button type="button" class="opins__ghost opins__danger" onClick=${function () { setConfirm(row.slot); }}>${pick({ fr: 'Supprimer', en: 'Delete' })}</button>`}
+                    ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); setOpen(chan, ''); }}>${iconCheck(15)}</button>`
+                    : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`}
                 </div>` : null}
               </div>` : null}
             </div>`;
@@ -692,19 +730,17 @@
             setSheet('');
           }}>
             <div class="opins__row">
-              <label>${pick({ fr: 'Emplacement', en: 'Slot' })}
-                <select value=${slot} onChange=${function (event) { chooseSlot(event.target.value); }}>
-                  ${Array.from({ length: maxPins() }, function (_, i) {
-                    var n = String(i + 1);
-                    return html`<option value=${n} key=${n}>${n}</option>`;
-                  })}
-                </select>
-              </label>
-              <span class="opins__meter">${bytes}/${MAXTEXT}</span>
+              <select aria-label=${pick({ fr: 'Emplacement', en: 'Slot' })} title=${pick({ fr: 'Emplacement', en: 'Slot' })} value=${slot} onChange=${function (event) { chooseSlot(event.target.value); }}>
+                ${Array.from({ length: maxPins() }, function (_, i) {
+                  var n = String(i + 1);
+                  return html`<option value=${n} key=${n}>${n}</option>`;
+                })}
+              </select>
             </div>
             <textarea rows="3" maxlength=${MAXTEXT} value=${draft} placeholder=${pick({ fr: 'Texte du sujet', en: 'Topic text' })} onInput=${function (event) { setDraft(event.target.value); }} />
             <div class="opins__row">
-              <button type="submit" class="opins__primary" disabled=${!draft.trim() || bytes > MAXTEXT}>${published[key] ? pick({ fr: 'Publier', en: 'Publish' }) : pick({ fr: 'Enregistrer', en: 'Save' })}</button>
+              <span class="opins__meter">${bytes}/${MAXTEXT}</span>
+              <button type="submit" class="opins__send" title=${published[key] ? pick({ fr: 'Publier', en: 'Publish' }) : pick({ fr: 'Enregistrer', en: 'Save' })} aria-label=${published[key] ? pick({ fr: 'Publier', en: 'Publish' }) : pick({ fr: 'Enregistrer', en: 'Save' })} disabled=${!draft.trim() || bytes > MAXTEXT}>${iconCheck(16)}</button>
             </div>
           </form>` : null}
           ${sheet === 'propose' && voice && !manager ? html`<form class="opins__form" onSubmit=${function (event) {
@@ -717,7 +753,7 @@
             <textarea rows="3" maxlength=${MAXTEXT} value=${draft} placeholder=${pick({ fr: 'Proposition pour les opérateurs', en: 'Proposal for the operators' })} onInput=${function (event) { setDraft(event.target.value); }} />
             <div class="opins__row">
               <span class="opins__meter">${bytes}/${MAXTEXT}</span>
-              <button type="submit" class="opins__primary" disabled=${!draft.trim() || bytes > MAXTEXT || !published[key]}>${pick({ fr: 'Proposer', en: 'Propose' })}</button>
+              <button type="submit" class="opins__send" title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} disabled=${!draft.trim() || bytes > MAXTEXT || !published[key]}>${iconSend(15)}</button>
             </div>
           </form>` : null}
           ${sheet === 'pending' && manager ? html`<div class="opins__form">
@@ -725,8 +761,8 @@
               return html`<div class="opins__prop" key=${item.id}>
                 <p><span class="opins__who">${item.nick} · #${item.id}</span><br />${item.text}</p>
                 <div class="opins__row">
-                  <button type="button" class="opins__primary" onClick=${function () { sendPins(chan, 'ACCEPT ' + item.id); }}>${pick({ fr: 'Accepter', en: 'Accept' })}</button>
-                  <button type="button" class="opins__ghost" onClick=${function () { sendPins(chan, 'REJECT ' + item.id); }}>${pick({ fr: 'Refuser', en: 'Reject' })}</button>
+                  <button type="button" class="opins__mini is-ok" title=${pick({ fr: 'Accepter', en: 'Accept' })} aria-label=${pick({ fr: 'Accepter', en: 'Accept' })} onClick=${function () { sendPins(chan, 'ACCEPT ' + item.id); }}>${iconCheck(16)}</button>
+                  <button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Refuser', en: 'Reject' })} aria-label=${pick({ fr: 'Refuser', en: 'Reject' })} onClick=${function () { sendPins(chan, 'REJECT ' + item.id); }}>${iconX(15)}</button>
                 </div>
               </div>`;
             }) : html`<p class="opins__empty">${pick({ fr: 'Aucune proposition en attente.', en: 'No proposal waiting.' })}</p>`}
