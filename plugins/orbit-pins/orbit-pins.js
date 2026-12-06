@@ -636,16 +636,25 @@
         '.opins__phoneacts{display:flex;flex:none;position:relative}',
         '}',
         '.opins__empty{margin:0;padding:2px 12px 12px;color:var(--muted)}',
-        '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border))}',
-        '.opins__form textarea,.opins__form select{box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
-        '.opins__form textarea{width:100%}',
-        '.opins__form select{width:auto;min-width:4.2rem}',
+        '.opins__form{display:flex;flex-direction:column;gap:8px;padding:4px 12px 10px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border))}',
+        '.opins__composer{display:flex;align-items:flex-end;gap:6px;padding:6px 10px 8px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border))}',
+        '.opins__slots{display:flex;flex-wrap:wrap;gap:4px;max-width:42%;padding-bottom:3px}',
+        '.opins__slotpick{display:inline-grid;place-items:center;min-width:1.45rem;height:1.45rem;padding:0 5px;border:0;border-radius:999px;background:color-mix(in srgb,var(--opins) 14%,transparent);color:var(--opins);font:inherit;font-weight:750;font-size:.72rem;cursor:pointer}',
+        '.opins__slotpick.is-on{background:var(--opins);color:#fff}',
+        '.opins__composer .opins__slot{margin-bottom:3px}',
+        '.opins__field{flex:1;min-width:0;display:flex;align-items:flex-end;gap:2px;padding:1px 2px 1px 12px;border-radius:16px;background:color-mix(in srgb,var(--bg) 92%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 32%,var(--border))}',
+        '.opins__field:focus-within{box-shadow:inset 0 0 0 1.5px var(--opins)}',
+        '.opins__field textarea{flex:1;min-width:0;width:auto;margin:0;border:0;outline:none;resize:none;background:transparent;color:var(--ink);font:inherit;font-size:.86rem;line-height:1.35;padding:7px 0;field-sizing:content;max-height:4.6rem;overflow:auto}',
+        '.opins__field .opins__meter{margin:0;padding:0 2px 8px;font-size:.64rem;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}',
+        '.opins__field .opins__meter.is-near{color:var(--opins);font-weight:700}',
+        '.opins__composer .opins__send{width:28px;height:28px;margin:0 1px 2px 0}',
+        '.opins__hint{margin:0;padding:8px 12px 10px;border-top:1px solid color-mix(in srgb,var(--opins) 22%,var(--border));color:var(--muted);font-size:.8rem}',
+        '.opins__mini.is-on{color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
         '.opins__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
         '.opins__quiet.is-off{color:var(--muted);background:transparent}',
         '.opins__prop{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border)}',
         '.opins__prop p{margin:0}',
         '.opins__who{color:var(--muted);font-size:.78rem}',
-        '.opins__meter{margin-left:auto;color:var(--muted);font-size:.75rem}',
       ].join('');
       document.head.appendChild(style);
     }
@@ -712,6 +721,9 @@
       var confirmState = useState('');
       var confirm = confirmState[0];
       var setConfirm = confirmState[1];
+      var editState = useState('');
+      var editing = editState[0];
+      var setEditing = editState[1];
 
       var manager = isManager(chan);
       var voice = canPropose(chan);
@@ -732,11 +744,42 @@
         refreshOps(chan);
       }, [chan, manager]);
 
-      function chooseSlot(next) {
-        setSlot(next);
-        var found = null;
-        rows.forEach(function (row) { if (row.slot === next) found = row; });
-        setDraft(found ? found.text : '');
+      var used = Object.create(null);
+      rows.forEach(function (row) { used[row.slot] = true; });
+      var free = [];
+      for (var i = 1; i <= maxPins(); i++) {
+        var n = String(i);
+        if (!used[n]) free.push(n);
+      }
+      var creating = sheet === 'write' && !editing;
+      var writeSlot = editing || (free.indexOf(slot) !== -1 ? slot : (free[0] || ''));
+
+      function openCreate() {
+        if (sheet === 'write' && !editing) {
+          setSheet('');
+          return;
+        }
+        setEditing('');
+        setSlot(free[0] || '');
+        setDraft('');
+        setSheet('write');
+        setActs('');
+      }
+
+      function openEdit(row) {
+        setEditing(row.slot);
+        setSlot(row.slot);
+        setDraft(row.text || '');
+        setSheet('write');
+        setActs('');
+      }
+
+      function fieldBox(placeholder, sendIcon, sendTitle, canSend) {
+        return html`<div class="opins__field">
+          <textarea rows="1" maxlength=${MAXTEXT} value=${draft} placeholder=${placeholder} onInput=${function (event) { setDraft(event.target.value); }} />
+          ${draft ? html`<span class=${'opins__meter' + (bytes > MAXTEXT - 20 ? ' is-near' : '')}>${bytes}/${MAXTEXT}</span>` : null}
+          <button type="submit" class="opins__send" title=${sendTitle} aria-label=${sendTitle} disabled=${!canSend}>${sendIcon}</button>
+        </div>`;
       }
 
       if (!wantsCard(chan)) {
@@ -770,7 +813,7 @@
             <span class="opins__count">${rows.length}</span>
             <span class="opins__spacer"></span>
             <div class="opins__tools">
-              ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'write' ? ' is-on' : '')} title=${pick({ fr: 'Écrire', en: 'Write' })} aria-label=${pick({ fr: 'Écrire', en: 'Write' })} onClick=${function () { setSheet(sheet === 'write' ? '' : 'write'); }}>${iconWrite(16)}</button>` : null}
+              ${manager ? html`<button type="button" class=${'opins__tool' + (creating ? ' is-on' : '')} title=${pick({ fr: 'Nouveau sujet', en: 'New topic' })} aria-label=${pick({ fr: 'Nouveau sujet', en: 'New topic' })} onClick=${openCreate}>${iconWrite(16)}</button>` : null}
               ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'pending' ? ' is-on' : '')} title=${pick({ fr: 'Propositions', en: 'Proposals' })} aria-label=${pick({ fr: 'Propositions', en: 'Proposals' })} onClick=${function () { setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}${proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
               ${voice && !manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'propose' ? ' is-on' : '')} title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}</button>` : null}
             </div>
@@ -779,7 +822,7 @@
           </div>
           ${menu ? html`<div class="opins__menu">
             ${manager ? html`<button type="button" onClick=${function () { setMenu(false); sendPins(chan, published[key] ? 'OFF' : 'ON'); }}>${iconPower(15)}<span>${published[key] ? pick({ fr: 'Désactiver', en: 'Turn off' }) : pick({ fr: 'Activer', en: 'Turn on' })}</span></button>` : null}
-            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'write' ? '' : 'write'); }}>${iconWrite(16)}<span>${pick({ fr: 'Écrire', en: 'Write' })}</span></button>` : null}
+            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); openCreate(); }}>${iconWrite(16)}<span>${pick({ fr: 'Nouveau sujet', en: 'New topic' })}</span></button>` : null}
             ${manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}<span>${pick({ fr: 'Propositions', en: 'Proposals' })}${proposals.length ? ' ' + proposals.length : ''}</span></button>` : null}
             ${voice && !manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}<span>${pick({ fr: 'Proposer', en: 'Propose' })}</span></button>` : null}
           </div>` : null}
@@ -790,7 +833,7 @@
           ${published[key] && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>` : null}
           ${rows.length ? html`<div class="opins__list">${rows.map(function (row) {
             function editBtn() {
-              return html`<button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { chooseSlot(row.slot); setSheet('write'); setActs(''); }}>${iconWrite(15)}</button>`;
+              return html`<button type="button" class=${'opins__mini' + (sheet === 'write' && editing === row.slot ? ' is-on' : '')} title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { openEdit(row); }}>${iconWrite(15)}</button>`;
             }
             function delBtn() {
               return confirm === row.slot
@@ -814,39 +857,39 @@
               </div>` : null}
             </div>`;
           })}</div>` : null}
-          ${sheet === 'write' && manager ? html`<form class="opins__form" onSubmit=${function (event) {
+          ${sheet === 'write' && manager ? (writeSlot ? html`<form class="opins__composer" onSubmit=${function (event) {
             event.preventDefault();
-            if (!draft.trim() || bytes > MAXTEXT) return;
-            sendText(chan, 'SET ' + slot, draft);
+            if (!draft.trim() || bytes > MAXTEXT || !writeSlot) return;
+            sendText(chan, 'SET ' + writeSlot, draft);
             setDraft('');
+            setEditing('');
             setSheet('');
           }}>
-            <div class="opins__row">
-              <select aria-label=${pick({ fr: 'Emplacement', en: 'Slot' })} title=${pick({ fr: 'Emplacement', en: 'Slot' })} value=${slot} onChange=${function (event) { chooseSlot(event.target.value); }}>
-                ${Array.from({ length: maxPins() }, function (_, i) {
-                  var n = String(i + 1);
-                  return html`<option value=${n} key=${n}>${n}</option>`;
-                })}
-              </select>
-            </div>
-            <textarea rows="3" maxlength=${MAXTEXT} value=${draft} placeholder=${pick({ fr: 'Texte du sujet', en: 'Topic text' })} onInput=${function (event) { setDraft(event.target.value); }} />
-            <div class="opins__row">
-              <span class="opins__meter">${bytes}/${MAXTEXT}</span>
-              <button type="submit" class="opins__send" title=${published[key] ? pick({ fr: 'Publier', en: 'Publish' }) : pick({ fr: 'Enregistrer', en: 'Save' })} aria-label=${published[key] ? pick({ fr: 'Publier', en: 'Publish' }) : pick({ fr: 'Enregistrer', en: 'Save' })} disabled=${!draft.trim() || bytes > MAXTEXT}>${iconCheck(16)}</button>
-            </div>
-          </form>` : null}
-          ${sheet === 'propose' && voice && !manager ? html`<form class="opins__form" onSubmit=${function (event) {
+            ${editing || free.length < 2
+              ? html`<span class="opins__slot" title=${pick({ fr: 'Emplacement', en: 'Slot' })}>${writeSlot}</span>`
+              : html`<div class="opins__slots">${free.map(function (n) {
+                return html`<button type="button" class=${'opins__slotpick' + (writeSlot === n ? ' is-on' : '')} key=${n} title=${pick({ fr: 'Emplacement', en: 'Slot' }) + ' ' + n} aria-label=${pick({ fr: 'Emplacement', en: 'Slot' }) + ' ' + n} onClick=${function () { setSlot(n); }}>${n}</button>`;
+              })}</div>`}
+            ${fieldBox(
+              editing ? pick({ fr: 'Modifier le sujet', en: 'Edit the topic' }) : pick({ fr: 'Nouveau sujet', en: 'New topic' }),
+              iconCheck(16),
+              editing ? pick({ fr: 'Enregistrer', en: 'Save' }) : pick({ fr: 'Publier', en: 'Publish' }),
+              !!(draft.trim() && bytes <= MAXTEXT)
+            )}
+          </form>` : html`<p class="opins__hint">${pick({ fr: 'Tous les emplacements sont pris. Modifiez un sujet avec son icône.', en: 'Every slot is taken. Edit a topic with its icon.' })}</p>`) : null}
+          ${sheet === 'propose' && voice && !manager ? html`<form class="opins__composer" onSubmit=${function (event) {
             event.preventDefault();
             if (!draft.trim() || bytes > MAXTEXT || !published[key]) return;
             sendText(chan, 'PROPOSE', draft);
             setDraft('');
             setSheet('');
           }}>
-            <textarea rows="3" maxlength=${MAXTEXT} value=${draft} placeholder=${pick({ fr: 'Proposition pour les opérateurs', en: 'Proposal for the operators' })} onInput=${function (event) { setDraft(event.target.value); }} />
-            <div class="opins__row">
-              <span class="opins__meter">${bytes}/${MAXTEXT}</span>
-              <button type="submit" class="opins__send" title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} disabled=${!draft.trim() || bytes > MAXTEXT || !published[key]}>${iconSend(15)}</button>
-            </div>
+            ${fieldBox(
+              pick({ fr: 'Proposer un sujet', en: 'Propose a topic' }),
+              iconSend(15),
+              pick({ fr: 'Proposer', en: 'Propose' }),
+              !!(draft.trim() && bytes <= MAXTEXT && published[key])
+            )}
           </form>` : null}
           ${sheet === 'pending' && manager ? html`<div class="opins__form">
             ${proposals.length ? proposals.map(function (item) {
