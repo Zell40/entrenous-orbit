@@ -45,6 +45,7 @@
     var pending = Object.create(null);
     var waiting = Object.create(null);
     var note = Object.create(null);
+    var noteOk = Object.create(null);
     var openSlot = Object.create(null);
     var forced = Object.create(null);
     var dismissed = orbit.storage.get('dismissed', {}) || {};
@@ -66,6 +67,12 @@
     }
 
     function getRev() { return rev; }
+
+    function showNote(key, text, ok) {
+      note[key] = text;
+      if (ok) noteOk[key] = true;
+      else delete noteOk[key];
+    }
 
     function norm(name) {
       return String(name || '').trim().toLowerCase();
@@ -326,17 +333,27 @@
         return;
       }
 
+      var sent = body.match(/^Proposition (\d+) envoyée aux opérateurs de (\S+)/);
+      if (sent) {
+        showNote(key, pick({
+          fr: 'Sujet proposé aux opérateurs de ' + sent[2] + '. Il est en attente de validation.',
+          en: 'Topic proposed to the operators of ' + sent[2] + '. It is waiting for approval.',
+        }), true);
+        bump();
+        return;
+      }
+
       var dropped = body.match(/^Proposition (\d+) refusée/);
       if (dropped) {
         dropPending(chan, dropped[1]);
-        note[key] = body;
+        showNote(key, body);
         bump();
         return;
       }
       var accepted = body.match(/^Proposition (\d+) acceptée comme sujet (\d+)/);
       if (accepted) {
         dropPending(chan, accepted[1]);
-        note[key] = body;
+        showNote(key, body);
         bump();
         return;
       }
@@ -353,37 +370,37 @@
       }
       if (/désactiv/.test(body)) {
         waiting[key] = false;
-        note[key] = body;
+        showNote(key, body);
         bump();
         return;
       }
       if (/activés|armés/.test(body)) {
         waiting[key] = /pas encore publi|marqué enregistré/.test(body);
-        note[key] = body;
+        showNote(key, body);
         bump();
         return;
       }
       if (/en attente du mode enregistré|ne sont pas encore publiés|Sujets en réserve/.test(body)) {
         waiting[key] = true;
-        note[key] = body;
+        showNote(key, body);
         bump();
         return;
       }
       if (/^Sujet \d+ supprimé/.test(body)) {
         var gone = body.match(/^Sujet (\d+) supprimé/);
         if (gone) forgetPin(chan, gone[1]);
-        note[key] = body;
+        showNote(key, body);
         bump();
         return;
       }
       if (/^Sujet \d+ (publié|enregistré)/.test(body)) {
-        note[key] = body;
+        showNote(key, body);
         bump();
         return;
       }
 
       if (/vide|trop long|déjà|introuvable|Attends|Limite|emplacements|refuse|inconnue|Usage|insuffisant|éteints|désactivés sont/.test(body)) {
-        note[key] = body;
+        showNote(key, body);
         bump();
       }
     }
@@ -543,6 +560,7 @@
         '.opins__x{width:28px;height:28px;font-size:1rem;line-height:1}',
         '.opins__tool:hover,.opins__x:hover{background:color-mix(in srgb,var(--opins) 12%,transparent);color:var(--ink)}',
         '.opins__note{margin:0;padding:0 12px 8px;color:var(--muted);font-size:.8rem}',
+        '.opins__note--ok{color:var(--opins);font-weight:650}',
         '.opins__list{display:flex;flex-direction:column;gap:6px;padding:0 10px 10px}',
         '.opins__item{border-radius:12px;background:color-mix(in srgb,var(--bg) 86%,transparent);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 18%,var(--border))}',
         '.opins__item.is-open{background:color-mix(in srgb,var(--bg) 92%,var(--opins));box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--opins) 48%,transparent)}',
@@ -642,7 +660,7 @@
             ${voice && !manager ? html`<button type="button" class="opins__tool" onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${pick({ fr: 'Proposer', en: 'Propose' })}</button>` : null}
             <button type="button" class="opins__x" onClick=${function () { dismiss(chan); }} aria-label=${pick({ fr: 'Masquer les sujets épinglés', en: 'Hide pinned topics' })}>×</button>
           </div>
-          ${note[key] ? html`<p class="opins__note">${note[key]}</p>` : null}
+          ${note[key] ? html`<p class=${'opins__note' + (noteOk[key] ? ' opins__note--ok' : '')}>${note[key]}</p>` : null}
           ${waiting[key] ? html`<p class="opins__note">${pick({ fr: 'En attente : le salon n’est pas encore publié.', en: 'Waiting: this channel is not published yet.' })}</p>` : null}
           ${showReserve ? html`<p class="opins__note">${pick({ fr: 'Ces sujets ne sont pas encore visibles du salon.', en: 'These topics are not visible to the channel yet.' })}</p>` : null}
           ${!published[key] && manager && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Les sujets épinglés sont éteints sur ce salon.', en: 'Pinned topics are off in this channel.' })}</p>` : null}
