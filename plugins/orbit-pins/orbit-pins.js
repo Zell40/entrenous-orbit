@@ -521,10 +521,11 @@
       style.textContent = [
         '#orbit-pins-host{flex:0 0 auto;min-width:0}',
         '.opins{margin-top:16px;padding:0 12px 8px}',
-        '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--ink);cursor:pointer;position:relative}',
+        '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--accent);cursor:pointer;position:relative}',
         '.opins__launch:hover{background:color-mix(in srgb,var(--accent) 14%,var(--bg))}',
+        '.opins__mark{display:inline-flex;flex:none;color:var(--accent)}',
         '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:var(--accent)}',
-        '.opins__card{border:1px solid var(--border);border-radius:14px;background:color-mix(in srgb,var(--bg) 92%,transparent);overflow:hidden}',
+        '.opins__card{border:1px solid var(--accent);border-radius:14px;background:color-mix(in srgb,var(--bg) 92%,transparent);overflow:hidden}',
         '.opins__head{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 12px;flex-wrap:wrap}',
         '.opins__title{font-weight:750;font-size:.92rem}',
         '.opins__count{color:var(--muted);font-size:.78rem;font-weight:650}',
@@ -560,8 +561,9 @@
       document.head.appendChild(style);
     }
 
-    function pinIcon() {
-      return html`<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5h6l-.8 5.2 2.3 2.3H7.5l2.3-2.3z"/><path d="M12 12v7.5"/></svg>`;
+    function pinIcon(size) {
+      var px = size || 18;
+      return html`<svg viewBox="0 0 24 24" width=${px} height=${px} aria-hidden="true" fill="currentColor" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 4.5h6l-.8 5.2 2.3 2.3H7.5l2.3-2.3z" stroke="none"/><path d="M12 12v7.5" fill="none"/></svg>`;
     }
 
     function Panel(props) {
@@ -615,6 +617,7 @@
       return html`<div class="opins">
         <section class="opins__card" aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}>
           <div class="opins__head">
+            <span class="opins__mark">${pinIcon(16)}</span>
             ${manager ? (published[key]
               ? html`<button type="button" class="opins__quiet" onClick=${function () { sendPins(chan, 'OFF'); }}>${pick({ fr: 'Désactiver', en: 'Turn off' })}</button>`
               : html`<button type="button" class="opins__quiet is-off" onClick=${function () { sendPins(chan, 'ON'); }}>${pick({ fr: 'Activer', en: 'Turn on' })}</button>`) : null}
