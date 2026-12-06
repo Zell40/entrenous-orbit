@@ -461,7 +461,10 @@
 
     function placeBesideNews() {
       var box = hostEl && hostEl.querySelector('.opins');
-      if (!box) return;
+      if (!box || box.classList.contains('opins--solo')) {
+        if (box) box.style.paddingRight = '';
+        return;
+      }
       var chip = document.querySelector('main.main > .orx .orx__chip');
       if (!chip || !chip.getClientRects().length) {
         box.style.paddingRight = '';
@@ -520,8 +523,13 @@
       style.id = 'orbit-pins-css';
       style.textContent = [
         '#orbit-pins-host{flex:0 0 auto;min-width:0}',
+        /* Pin alone: float over the transcript. Messages keep their full width
+           and scroll underneath, instead of being shortened or pushed down. */
+        '#orbit-pins-host:has(.opins--solo){position:relative;z-index:5;height:0;min-height:0;margin:0;padding:0;overflow:visible;pointer-events:none}',
         '.opins{margin-top:16px;padding:0 12px 8px;--opins:#e4572e}',
+        '.opins--solo{margin:0;padding:0;pointer-events:none}',
         '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--opins);border-radius:12px;background:color-mix(in srgb,var(--opins) 10%,var(--bg));color:var(--opins);cursor:pointer;position:relative}',
+        '.opins--solo .opins__launch{position:absolute;top:10px;left:12px;z-index:2;margin:0;pointer-events:auto;box-shadow:0 6px 16px -8px rgba(20,30,45,.55)}',
         '.opins__launch:hover{background:color-mix(in srgb,var(--opins) 18%,var(--bg))}',
         '.opins__mark{display:inline-flex;align-items:center;justify-content:center;flex:none;width:22px;height:22px;border-radius:7px;color:var(--opins);background:color-mix(in srgb,var(--opins) 14%,transparent)}',
         '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:#fff;box-shadow:0 0 0 1.5px var(--opins)}',
@@ -611,7 +619,7 @@
 
       if (!wantsCard(chan)) {
         if (!wantsLauncher(chan)) return null;
-        return html`<div class="opins">
+        return html`<div class="opins opins--solo">
           <button type="button" class="opins__launch" onClick=${function () { reopen(chan); }} aria-label=${pick({ fr: 'Afficher les sujets épinglés', en: 'Show pinned topics' })}>
             ${pinIcon()}
             ${manager && proposals.length ? html`<span class="opins__dot" />` : null}
