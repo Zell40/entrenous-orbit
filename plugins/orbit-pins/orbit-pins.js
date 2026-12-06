@@ -459,13 +459,68 @@
       return hostEl;
     }
 
+    function placeBesideNews() {
+      var box = hostEl && hostEl.querySelector('.opins');
+      if (!box) return;
+      var chip = document.querySelector('main.main > .orx .orx__chip');
+      if (!chip || !chip.getClientRects().length) {
+        box.style.paddingRight = '';
+        return;
+      }
+      var chipBox = chip.getBoundingClientRect();
+      var hostBox = hostEl.getBoundingClientRect();
+      var beside = chipBox.bottom > hostBox.top - 4 && chipBox.top < hostBox.bottom + 4;
+      if (!beside || chipBox.width < 8) {
+        box.style.paddingRight = '';
+        return;
+      }
+      var gap = 12;
+      var need = Math.ceil(hostBox.right - chipBox.left + gap);
+      var maxPad = Math.floor(hostBox.width * 0.46);
+      if (need < 12) need = 12;
+      if (need > maxPad) need = maxPad;
+      var current = parseFloat(box.style.paddingRight) || 0;
+      if (Math.abs(current - need) < 2) return;
+      box.style.paddingRight = need + 'px';
+    }
+
+    var newsWatch = false;
+    function watchNews() {
+      if (newsWatch) return;
+      newsWatch = true;
+      window.addEventListener('resize', placeBesideNews);
+      window.addEventListener('pointerup', placeBesideNews);
+      var main = document.querySelector('main.main');
+      if (!main || typeof MutationObserver === 'undefined') return;
+      var mo = new MutationObserver(function () {
+        placeBesideNews();
+        var orx = main.querySelector(':scope > .orx');
+        if (!orx || orx.__pinsWatch) return;
+        orx.__pinsWatch = true;
+        new MutationObserver(placeBesideNews).observe(orx, {
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+        });
+      });
+      mo.observe(main, { childList: true });
+      mo.takeRecords();
+      var orxNow = main.querySelector(':scope > .orx');
+      if (orxNow && !orxNow.__pinsWatch) {
+        orxNow.__pinsWatch = true;
+        new MutationObserver(placeBesideNews).observe(orxNow, {
+          attributes: true,
+          attributeFilter: ['style', 'class'],
+        });
+      }
+    }
+
     function injectCss() {
       if (document.getElementById('orbit-pins-css')) return;
       var style = document.createElement('style');
       style.id = 'orbit-pins-css';
       style.textContent = [
         '#orbit-pins-host{flex:0 0 auto;min-width:0}',
-        '.opins{padding:0 12px 8px}',
+        '.opins{margin-top:16px;padding:0 12px 8px}',
         '.opins__launch{display:inline-flex;align-items:center;justify-content:center;width:34px;height:34px;margin-top:2px;border:1px solid var(--border);border-radius:10px;background:color-mix(in srgb,var(--bg) 88%,transparent);color:var(--ink);cursor:pointer;position:relative}',
         '.opins__launch:hover{background:color-mix(in srgb,var(--accent) 14%,var(--bg))}',
         '.opins__dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:99px;background:var(--accent)}',
@@ -490,6 +545,9 @@
         '.opins__form{display:flex;flex-direction:column;gap:8px;padding:8px 12px 12px;border-top:1px solid var(--border)}',
         '.opins__form textarea,.opins__form select{width:100%;box-sizing:border-box;border-radius:10px;border:1px solid var(--border);background:var(--bg-soft,var(--bg));color:var(--ink);font:inherit;padding:8px 10px}',
         '.opins__row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}',
+        '.opins__quiet{flex:none;border:0;background:color-mix(in srgb,var(--muted) 14%,transparent);color:var(--muted);font:inherit;font-size:.68rem;font-weight:650;line-height:1;padding:4px 8px;border-radius:999px;cursor:pointer}',
+        '.opins__quiet:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 8%,transparent)}',
+        '.opins__quiet.is-off{color:var(--accent);background:color-mix(in srgb,var(--accent) 12%,transparent)}',
         '.opins__primary{border:0;border-radius:10px;padding:8px 12px;font:inherit;font-weight:750;background:var(--accent);color:#fff;cursor:pointer}',
         '.opins__primary:disabled{opacity:.55;cursor:default}',
         '.opins__ghost{border:1px solid var(--border);border-radius:10px;padding:8px 12px;background:transparent;color:var(--ink);font:inherit;font-weight:650;cursor:pointer}',
@@ -557,6 +615,9 @@
       return html`<div class="opins">
         <section class="opins__card" aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}>
           <div class="opins__head">
+            ${manager ? (published[key]
+              ? html`<button type="button" class="opins__quiet" onClick=${function () { sendPins(chan, 'OFF'); }}>${pick({ fr: 'Désactiver', en: 'Turn off' })}</button>`
+              : html`<button type="button" class="opins__quiet is-off" onClick=${function () { sendPins(chan, 'ON'); }}>${pick({ fr: 'Activer', en: 'Turn on' })}</button>`) : null}
             <span class="opins__title">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}</span>
             <span class="opins__count">${rows.length}</span>
             <span class="opins__spacer"></span>
@@ -588,11 +649,6 @@
               </div>` : null}
             </div>`;
           })}
-          ${manager ? html`<div class="opins__row" style=${{ padding: '8px 12px 12px' }}>
-            ${published[key]
-              ? html`<button type="button" class="opins__ghost" onClick=${function () { sendPins(chan, 'OFF'); }}>${pick({ fr: 'Désactiver', en: 'Turn off' })}</button>`
-              : html`<button type="button" class="opins__primary" onClick=${function () { sendPins(chan, 'ON'); }}>${pick({ fr: 'Activer', en: 'Turn on' })}</button>`}
-          </div>` : null}
           ${sheet === 'write' && manager ? html`<form class="opins__form" onSubmit=${function (event) {
             event.preventDefault();
             if (!draft.trim() || bytes > MAXTEXT) return;
@@ -653,7 +709,9 @@
 
       useEffect(function () {
         injectCss();
+        watchNews();
         if (ensureHost()) setReady(true);
+        placeBesideNews();
       });
 
       useEffect(function () {
