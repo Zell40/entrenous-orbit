@@ -14,7 +14,7 @@
  * Les CTA n’apparaissent qu’après le splash de boot (écran de chargement).
  *
  * config.json:
- *   "plugins": [".../orbit-anope/orbit-anope.js?v=11"]
+ *   "plugins": [".../orbit-anope/orbit-anope.js?v=13"]
  */
 (function () {
   'use strict';
@@ -43,13 +43,21 @@
     var successTimer = 0;
     var identifyPollTimer = 0;
 
-    var ui = { nick: '', guest: false, enforce: null, forced: null, listeners: new Set() };
-    var snap = { nick: '', guest: false, enforce: null, forced: null };
+    var ui = { nick: '', guest: false, enforce: null, forced: null, register: false, registerNick: '', listeners: new Set() };
+    var snap = { nick: '', guest: false, enforce: null, forced: null, register: false, registerNick: '' };
     function subscribeUi(cb) { ui.listeners.add(cb); return function () { ui.listeners.delete(cb); }; }
     function uiSnap() { return snap; }
     function notifyUi() {
-      snap = { nick: ui.nick, guest: ui.guest, enforce: ui.enforce, forced: ui.forced };
+      snap = {
+        nick: ui.nick, guest: ui.guest, enforce: ui.enforce, forced: ui.forced,
+        register: ui.register, registerNick: ui.registerNick,
+      };
       ui.listeners.forEach(function (l) { l(); });
+    }
+    function setRegister(on, nick) {
+      ui.register = !!on;
+      ui.registerNick = on ? (nick || '') : '';
+      notifyUi();
     }
     function setPromptNick(nick) {
       var next = nick || '';
@@ -510,6 +518,7 @@
       setPromptNick('');
       setEnforce(null);
       setForced(null);
+      setRegister(false);
     }
 
     orbit.on('raw', onRaw);
@@ -557,9 +566,65 @@
         '@keyframes anope-guest-twinkle{0%,100%{opacity:1;filter:drop-shadow(0 0 0 transparent);transform:scale(1)}',
         '50%{opacity:.45;filter:drop-shadow(0 0 7px rgba(245,158,11,.9));transform:scale(1.18)}}',
         '@media (prefers-reduced-motion:reduce){.anope-guest-badge{animation:none}.anope-guest-fly{display:none}}',
+        '.anope-reg{position:fixed;inset:0;z-index:180;display:flex;align-items:flex-end;justify-content:center;',
+        'padding:.6rem;background:rgba(15,23,42,.45)}',
+        '.anope-reg__box{width:min(460px,100%);height:min(92vh,820px);display:flex;flex-direction:column;',
+        'background:var(--bg,#fff);color:var(--ink,#172033);border-radius:18px;overflow:hidden;',
+        'box-shadow:0 18px 50px rgba(15,23,42,.28)}',
+        '.anope-reg__bar{display:flex;align-items:center;justify-content:space-between;gap:.6rem;',
+        'padding:.55rem .7rem .55rem .95rem;border-bottom:1px solid var(--border,#e6eaf2);font-weight:750}',
+        '.anope-reg__x{border:0;background:transparent;color:inherit;font:inherit;font-size:1.35rem;',
+        'line-height:1;cursor:pointer;padding:.15rem .4rem;border-radius:8px}',
+        '.anope-reg iframe{flex:1;width:100%;border:0;background:var(--bg,#fff)}',
+        '.anope-id__swap{margin-top:.35rem;width:100%}',
       ].join('');
     }
     injectStyles();
+
+    var THEME_VARS = ['--bg', '--bg-soft', '--bg-soft-2', '--ink', '--muted', '--accent', '--accent-d', '--accent-soft', '--border', '--border-2'];
+
+    function registerPage(nick) {
+      var cfg = orbit.config() || {};
+      var base = (cfg.branding && cfg.branding.registerUrl) || 'https://ieg.entrenous.chat/compte/creer/';
+      var url;
+      try { url = new URL(base, window.location.href); }
+      catch (e) { return base; }
+      url.searchParams.set('embed', '1');
+      var name = String(nick || '').trim();
+      if (name && !/^enuser\|/i.test(name) && !/^guest/i.test(name)) url.searchParams.set('username', name);
+      return url.toString();
+    }
+
+    function themePayload() {
+      var cs = getComputedStyle(document.documentElement);
+      var vars = {};
+      THEME_VARS.forEach(function (name) {
+        var value = cs.getPropertyValue(name).trim();
+        if (value) vars[name] = value;
+      });
+      return { type: 'entrenous-theme', vars: vars };
+    }
+
+    function postTheme(win, origin) {
+      if (!win || !origin) return;
+      try { win.postMessage(themePayload(), origin); } catch (e) { /* ignore */ }
+    }
+
+    window.addEventListener('message', function (ev) {
+      var data = ev.data || {};
+      if (!data || typeof data.type !== 'string') return;
+      if (data.type === 'entrenous-theme-request') {
+        postTheme(ev.source, ev.origin);
+        return;
+      }
+      if (data.type !== 'entrenous-register') return;
+      var allowed = 'https://ieg.entrenous.chat';
+      try { allowed = new URL(registerPage('')).origin; } catch (e) { /* keep default */ }
+      if (ev.origin !== allowed) return;
+      setRegister(false);
+      markDismissed();
+      setForced(null);
+    });
 
     function GuestPrompt() {
       var s = useSyncExternalStore(subscribeUi, uiSnap, uiSnap);
@@ -571,9 +636,7 @@
       useEffect(function () {
         if (!nick) setMore(false);
       }, [nick]);
-      if (!nick || s.enforce || s.forced) return null;
-      var cfg = orbit.config() || {};
-      var registerUrl = (cfg.branding && cfg.branding.registerUrl) || 'https://ieg.entrenous.chat/compte/creer/';
+      if (!nick || s.enforce || s.forced || s.register) return null;
       var net = networkName();
       var title = orbit.i18n.pick({ fr: 'Pseudo non enregistré', en: 'Nickname not registered' });
       var bodyLead = orbit.i18n.pick({
@@ -644,12 +707,10 @@
       }
       kids.push(
         h('div', { className: 'guestprompt__actions' },
-          h('a', {
+          h('button', {
+            type: 'button',
             className: 'guestprompt__primary',
-            href: registerUrl,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            onClick: markDismissed,
+            onClick: function () { setRegister(true, nick); },
           }, create),
           h('button', { type: 'button', className: 'guestprompt__secondary', onClick: openSettings }, login)
         ),
@@ -703,6 +764,15 @@
       var tickState = useState(0);
       var setTick = tickState[1];
       var inputRef = useRef(null);
+      var swapState = useState(false);
+      var swap = swapState[0];
+      var setSwap = swapState[1];
+      var nextState = useState('');
+      var nextNick = nextState[0];
+      var setNextNick = nextState[1];
+      var nickErrState = useState('');
+      var nickErr = nickErrState[0];
+      var setNickErr = nickErrState[1];
 
       useEffect(function () {
         if (!en || en.success) return undefined;
@@ -720,7 +790,7 @@
         if (!en) setPassword('');
       }, [!en]);
 
-      if (!en || s.forced) return null;
+      if (!en || s.forced || s.register) return null;
       var nick = en.nick || orbit.state.nick() || '';
       var remain = en.deadline ? Math.max(0, Math.ceil((en.deadline - Date.now()) / 1000)) : 0;
       var late = !!(en.deadline && remain <= 10);
@@ -743,12 +813,37 @@
       var submitLbl = en.pending
         ? orbit.i18n.pick({ fr: 'Vérification…', en: 'Checking…' })
         : orbit.i18n.pick({ fr: 'Valider', en: 'Sign in' });
+      var noPwd = orbit.i18n.pick({ fr: 'Je n’ai pas le mot de passe', en: 'I don’t have the password' });
+      var swapLabel = orbit.i18n.pick({ fr: 'Nouveau pseudo', en: 'New nickname' });
+      var swapHint = orbit.i18n.pick({
+        fr: 'Choisis un autre pseudo pour continuer sans ce compte.',
+        en: 'Pick another nick to continue without this account.',
+      });
+      var swapBtn = orbit.i18n.pick({ fr: 'Changer de pseudo', en: 'Change nickname' });
       var later = orbit.i18n.pick({ fr: 'Plus tard', en: 'Later' });
       var close = orbit.i18n.t('modals.closeButton');
       var okTxt = orbit.i18n.pick({ fr: 'Compte identifié.', en: 'Account identified.' });
       var onSubmit = function (ev) {
         if (ev && ev.preventDefault) ev.preventDefault();
         sendIdentify(password);
+      };
+      var onSwap = function (ev) {
+        if (ev && ev.preventDefault) ev.preventDefault();
+        var chosen = String(nextNick || '').trim();
+        if (!/^[A-Za-z][\w^`\-\[\]]{1,29}$/.test(chosen)) {
+          setNickErr(orbit.i18n.pick({ fr: 'Ce pseudo n’est pas valide.', en: 'This nick is not valid.' }));
+          return;
+        }
+        if (foldNick(chosen) === foldNick(nick)) {
+          setNickErr(orbit.i18n.pick({ fr: 'Choisis un pseudo différent.', en: 'Choose a different nick.' }));
+          return;
+        }
+        try { orbit.irc.send('NICK ' + chosen); }
+        catch (e) {
+          setNickErr(orbit.i18n.pick({ fr: 'Impossible de changer de pseudo.', en: 'Could not change nick.' }));
+          return;
+        }
+        dismissEnforce();
       };
       var kids = [
         h('button', { type: 'button', className: 'guestprompt__x', onClick: dismissEnforce, 'aria-label': close }, '×'),
@@ -787,6 +882,30 @@
             }, submitLbl)
           )
         ));
+        kids.push(h('button', {
+          type: 'button',
+          className: 'guestprompt__secondary anope-id__swap',
+          onClick: function () { setSwap(function (v) { return !v; }); setNickErr(''); },
+        }, noPwd));
+        if (swap) {
+          kids.push(h('form', { className: 'anope-id__form', onSubmit: onSwap },
+            h('p', { className: 'guestprompt__txt' }, swapHint),
+            h('label', { className: 'anope-id__label', htmlFor: 'anope-id-nick' }, swapLabel),
+            h('input', {
+              id: 'anope-id-nick',
+              type: 'text',
+              className: 'anope-id__input',
+              autoComplete: 'username',
+              maxLength: 30,
+              value: nextNick,
+              onChange: function (e) { setNextNick(e.target.value); setNickErr(''); },
+            }),
+            nickErr ? h('p', { className: 'anope-id__err', role: 'alert' }, nickErr) : null,
+            h('div', { className: 'guestprompt__actions' },
+              h('button', { type: 'submit', className: 'guestprompt__primary' }, swapBtn)
+            )
+          ));
+        }
         kids.push(h('button', { type: 'button', className: 'guestprompt__later', onClick: dismissEnforce }, later));
       }
       return h('div', {
@@ -800,10 +919,8 @@
     function ForcedPrompt() {
       var s = useSyncExternalStore(subscribeUi, uiSnap, uiSnap);
       var forced = s.forced;
-      if (!forced) return null;
+      if (!forced || s.register) return null;
       var nick = forced.nick || orbit.state.nick() || '';
-      var cfg = orbit.config() || {};
-      var registerUrl = (cfg.branding && cfg.branding.registerUrl) || 'https://ieg.entrenous.chat/compte/creer/';
       var title = orbit.i18n.pick({ fr: 'Pseudo modifié', en: 'Nickname changed' });
       var bodyLead = orbit.i18n.pick({
         fr: 'Ton pseudo a été changé en ',
@@ -829,12 +946,10 @@
         h('h2', { id: 'anope-forced-title', className: 'guestprompt__title' }, title),
         h('p', { id: 'anope-forced-desc', className: 'guestprompt__txt' }, bodyLead, quotedNick(nick), bodyTail),
         h('div', { className: 'guestprompt__actions' },
-          h('a', {
+          h('button', {
+            type: 'button',
             className: 'guestprompt__primary',
-            href: registerUrl,
-            target: '_blank',
-            rel: 'noopener noreferrer',
-            onClick: dismissForced,
+            onClick: function () { setRegister(true, ''); },
           }, create),
           h('button', { type: 'button', className: 'guestprompt__secondary', onClick: openSettings }, login)
         ),
@@ -871,10 +986,44 @@
       return ready;
     }
 
+    function RegisterFrame() {
+      var s = useSyncExternalStore(subscribeUi, uiSnap, uiSnap);
+      var frameRef = useRef(null);
+      if (!s.register) return null;
+      var src = registerPage(s.registerNick);
+      var title = orbit.i18n.pick({ fr: 'Créer un compte', en: 'Create an account' });
+      var close = orbit.i18n.t('modals.closeButton');
+      var onLoad = function () {
+        var frame = frameRef.current;
+        if (!frame || !frame.contentWindow) return;
+        var origin = 'https://ieg.entrenous.chat';
+        try { origin = new URL(src).origin; } catch (e) { /* keep default */ }
+        postTheme(frame.contentWindow, origin);
+      };
+      return h('div', { className: 'anope-reg', role: 'presentation' },
+        h('div', {
+          className: 'anope-reg__box',
+          role: 'dialog',
+          'aria-label': title,
+        },
+          h('div', { className: 'anope-reg__bar' },
+            h('span', null, title),
+            h('button', {
+              type: 'button',
+              className: 'anope-reg__x',
+              onClick: function () { setRegister(false); },
+              'aria-label': close,
+            }, '×')
+          ),
+          h('iframe', { ref: frameRef, src: src, title: title, onLoad: onLoad })
+        )
+      );
+    }
+
     function Overlays() {
       var ready = usePageReady();
       if (!ready) return null;
-      return h(React.Fragment, null, h(GuestPrompt), h(IdentifyPrompt), h(ForcedPrompt));
+      return h(React.Fragment, null, h(GuestPrompt), h(IdentifyPrompt), h(ForcedPrompt), h(RegisterFrame));
     }
 
     orbit.addUi('overlay', function () {
