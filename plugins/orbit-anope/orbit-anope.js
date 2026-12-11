@@ -591,6 +591,7 @@
       catch (e) { return base; }
       url.searchParams.set('embed', '1');
       var name = String(nick || '').trim();
+      if (name) url.searchParams.set('irc', name.slice(0, 30));
       if (name && !/^enuser\|/i.test(name) && !/^guest/i.test(name)) url.searchParams.set('username', name);
       return url.toString();
     }
@@ -610,22 +611,6 @@
       try { win.postMessage(themePayload(), origin); } catch (e) { /* ignore */ }
     }
 
-    var regCred = { user: '', pass: '' };
-    function sameAccount(a, b) {
-      return String(a || '').toLowerCase() === String(b || '').toLowerCase();
-    }
-    function identifyFreshAccount(username) {
-      var user = String(username || '').trim().slice(0, 30);
-      var pass = String(regCred.pass || '').replace(/[\r\n\0]/g, '');
-      regCred.pass = '';
-      if (!user || !pass || !sameAccount(regCred.user, user)) return;
-      if (window.__orbitIdentifiedFor === user.toLowerCase()) return;
-      var st = orbit.state.get();
-      if (!st || st.status !== 'registered') return;
-      window.__orbitIdentifiedFor = user.toLowerCase();
-      try { orbit.irc.send('PRIVMSG NickServ :IDENTIFY ' + user + ' ' + pass); } catch (e) { /* ignore */ }
-    }
-
     window.addEventListener('message', function (ev) {
       var data = ev.data || {};
       if (!data || typeof data.type !== 'string') return;
@@ -636,11 +621,6 @@
       var allowed = 'https://ieg.entrenous.chat';
       try { allowed = new URL(registerPage('')).origin; } catch (e) { /* keep default */ }
       if (ev.origin !== allowed) return;
-      if (data.type === 'entrenous-register-cred') {
-        regCred.user = String(data.username || '').trim().slice(0, 30);
-        regCred.pass = String(data.password || '');
-        return;
-      }
       if (data.type !== 'entrenous-register') return;
       var status = String(data.status || '');
       var username = String(data.username || '').trim().slice(0, 30);
@@ -652,10 +632,7 @@
         return;
       }
       if (status === 'email' || status === 'created') {
-        var fresh = !!regCred.pass && sameAccount(regCred.user, username);
-        if (data.identify !== false && fresh) identifyFreshAccount(username);
-        else regCred.pass = '';
-        if (fresh && username) {
+        if (username) {
           try { sessionStorage.setItem('entrenous-confirm-email', username); } catch (e) { /* ignore */ }
           try { window.dispatchEvent(new Event('entrenous-confirm-email')); } catch (e) { /* ignore */ }
         }
