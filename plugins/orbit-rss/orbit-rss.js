@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var ORX_VER = 39;
+  var ORX_VER = 40;
   var RSS = '+rss';
   var EV = '+ev';
   var MAX_ITEMS = 40;
@@ -589,8 +589,9 @@
         '.orx__link{display:inline-block;font-size:.74rem;font-weight:800;color:#1d4ed8;text-decoration:underline}',
         '.orx__bubble.is-photo .orx__link{color:#fff}',
         '.orx__chip{position:relative;z-index:4;display:inline-flex;align-items:center;gap:.35rem;border:0;background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff;border-radius:999px;padding:.32rem .75rem;font:inherit;font-size:.74rem;font-weight:800;letter-spacing:.01em;cursor:pointer;box-shadow:0 8px 18px -6px rgba(29,78,216,.75)}',
-        '.orx__chip.is-folded,.main>.orx .orx__chip.is-folded{width:34px;height:34px;min-width:34px;padding:0;gap:0;justify-content:center;border-radius:999px}',
-        '.orx__chip.is-folded svg{width:16px;height:16px;display:block;flex:none}',
+        '.orx__chip.is-folded,.main>.orx .orx__chip.is-folded{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:36px;height:36px;min-width:36px;min-height:36px;padding:0;margin:0;gap:0;justify-content:center;border-radius:999px;background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff;font-size:1.15rem;font-weight:800;line-height:1;overflow:visible}',
+        '.main>.orx:has(.orx__chip.is-folded){width:max-content;max-width:none;max-height:none;overflow:visible;z-index:46 !important}',
+        '.orx__i{display:block;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;font-size:1.2rem;line-height:1}',
         '.orx__chip.is-folded .orx__n{position:absolute;top:-5px;right:-5px;box-shadow:0 0 0 2px var(--bg,#fff)}',
         '.orx__chip:hover{filter:brightness(1.06)}',
         '.orx__chip.is-on{background:linear-gradient(180deg,#1e40af,#1e3a8a);color:#fff}',
@@ -907,13 +908,6 @@
       return '<div class="orx__arch">' + rows + '</div>';
     }
 
-    function infoIcon() {
-      return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
-        '<circle cx="12" cy="7.1" r="1.45" fill="currentColor"/>' +
-        '<path d="M12 11.1v6.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
-        '</svg>';
-    }
-
     function newsIcon() {
       return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2z"/>' +
@@ -935,9 +929,12 @@
       var showStack = !ui.archive && !game && !ui.folded;
       var label = pick({ fr: 'Actualités', en: 'News' });
       var tip = game ? label : pick({ fr: 'Glisser pour déplacer', en: 'Drag to move' });
-      var inner = game ? newsIcon() + badge : (foldedIcon ? infoIcon() + badge : (esc(label) + badge + close));
+      var inner = game ? newsIcon() + badge : (foldedIcon ? '<span class="orx__i">i</span>' + badge : (esc(label) + badge + close));
+      var chipStyle = foldedIcon
+        ? ' style="-webkit-appearance:none;appearance:none;box-sizing:border-box;width:36px;height:36px;min-width:36px;min-height:36px;padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:#2563eb;color:#fff;line-height:1;font-size:1.15rem;font-weight:800;overflow:visible"'
+        : '';
       root.innerHTML =
-        '<button type="button" class="' + chipClass + '" data-act="chip" aria-label="' + esc(label) +
+        '<button type="button" class="' + chipClass + '"' + chipStyle + ' data-act="chip" aria-label="' + esc(label) +
           '" aria-expanded="' + (ui.archive ? 'true' : 'false') + '" title="' + esc(tip) + '">' +
           inner +
         '</button>' +
@@ -1533,11 +1530,11 @@
         try { armPeek(chan); } catch (e) { /* le bouton reste affiché */ }
         return;
       }
-      root.__orxSig = sig;
       var archKeep = 0;
       var archNow = root.querySelector('.orx__arch');
       if (archNow) archKeep = archNow.scrollTop;
-      render(chan);
+      try { render(chan); } catch (e) { return; }
+      root.__orxSig = sig;
       try { armPeek(chan); } catch (e) { /* le bouton reste affiché */ }
       var archNext = root.querySelector('.orx__arch');
       if (archNext) {
