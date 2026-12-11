@@ -14,7 +14,7 @@
  * Les CTA n’apparaissent qu’après le splash de boot (écran de chargement).
  *
  * config.json:
- *   "plugins": [".../orbit-anope/orbit-anope.js?v=16"]
+ *   "plugins": [".../orbit-anope/orbit-anope.js?v=17"]
  */
 (function () {
   'use strict';
@@ -621,20 +621,6 @@
       var allowed = 'https://ieg.entrenous.chat';
       try { allowed = new URL(registerPage('')).origin; } catch (e) { /* keep default */ }
       if (ev.origin !== allowed) return;
-      var status = String(data.status || '');
-      var username = String(data.username || '').trim().slice(0, 30);
-      if (status === 'already') {
-        if (username) {
-          try { sessionStorage.setItem('entrenous-site-account', username); } catch (e) { /* ignore */ }
-        }
-        if (!ui.register) return;
-        setRegister(false);
-        markDismissed();
-        setForced(null);
-        var st = orbit.state.get();
-        if (st && typeof st.openSettings === 'function') st.openSettings('compte');
-        return;
-      }
       setRegister(false);
       markDismissed();
       setForced(null);
