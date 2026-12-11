@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var ORX_VER = 36;
+  var ORX_VER = 37;
   var RSS = '+rss';
   var EV = '+ev';
   var MAX_ITEMS = 40;
@@ -534,8 +534,8 @@
         document.head.appendChild(css);
       }
       css.textContent = [
-        '.main > .orx{position:absolute;z-index:30;right:.7rem;display:flex;flex-direction:column;align-items:flex-end;gap:.35rem;width:min(240px,72vw);max-height:min(70%,520px);pointer-events:none;visibility:hidden}',
-        '.main > .orx.orx--set{visibility:visible}',
+        '.main > .orx{position:absolute !important;z-index:40 !important;right:.7rem;display:flex;flex-direction:column;align-items:flex-end;gap:.35rem;width:min(240px,72vw);max-height:min(70%,520px);pointer-events:none;visibility:hidden}',
+        '.main > .orx.orx--set,.main > .orx.orx--set .orx__chip,.main > .orx.orx--set .orx__stack{visibility:visible !important}',
         '.ohp-head > .orx,.oec-head > .orx,.opbac-head > .orx,.ohp-head__actions > .orx,.oec-head__actions > .orx,.opbac-head__actions > .orx{position:relative;top:auto;right:auto;left:auto;bottom:auto;z-index:5;width:auto;max-width:none;max-height:none;flex:none;margin:0;overflow:visible;visibility:visible}',
         '.orx--game .orx__stack,.orx--game .orx__arch{display:none}',
         '.orx-arch-layer{position:fixed;z-index:400;box-sizing:border-box;width:min(360px,92vw);max-height:min(52vh,380px);overflow-x:hidden;overflow-y:scroll;overflow-anchor:none;display:flex;flex-direction:column;gap:.45rem;padding:0 .35rem 0 0;-webkit-overflow-scrolling:touch;pointer-events:auto;background:transparent;border:0;box-shadow:none;scrollbar-width:thin;scrollbar-color:rgba(15,23,42,.45) rgba(15,23,42,.08)}',
@@ -551,10 +551,10 @@
         '.main > .orx.orx--drag{user-select:none}',
         '.orx__stack{display:flex;flex-direction:column;align-items:flex-end;width:100%;transform-origin:right top;transition:transform .5s ease,opacity .5s ease}',
         '.orx--fold .orx__stack{transform:translate(10px,-26px) scale(.12);opacity:0;pointer-events:none}',
-        '#orbit-pins-host .opins__launch{border-color:color-mix(in srgb,var(--opins,#e4572e) 42%,#1a120e);background:color-mix(in srgb,var(--opins,#e4572e) 58%,#1a120e);color:#fff;box-shadow:0 6px 16px -8px rgba(20,30,45,.45);transition:transform .16s ease,background .16s ease,box-shadow .16s ease}',
-        '#orbit-pins-host .opins__launch:hover{background:var(--opins,#e4572e);border-color:var(--opins,#e4572e);transform:translateY(-2px) scale(1.08);box-shadow:0 12px 20px -8px color-mix(in srgb,var(--opins,#e4572e) 75%,#000)}',
-        '#orbit-pins-host .opins__launch:active{transform:translateY(0) scale(.94);box-shadow:0 4px 10px -6px rgba(20,30,45,.4)}',
-        '#orbit-pins-host .opins__n{background:#fff;color:var(--opins,#e4572e)}',
+        '#orbit-pins-host .opins__launch{z-index:6 !important;pointer-events:auto !important;border-color:#e4572e !important;background:#e4572e !important;color:#fff !important;box-shadow:0 6px 16px -8px rgba(228,87,46,.55);transition:transform .16s ease,filter .16s ease,box-shadow .16s ease !important}',
+        '#orbit-pins-host .opins__launch:hover,#orbit-pins-host .opins__launch.is-hot{filter:brightness(1.18) !important;transform:translateY(-3px) scale(1.14) !important;box-shadow:0 14px 24px -6px rgba(228,87,46,.9) !important}',
+        '#orbit-pins-host .opins__launch:active{filter:brightness(.94) !important;transform:translateY(0) scale(.94) !important;box-shadow:0 4px 10px -6px rgba(228,87,46,.45) !important}',
+        '#orbit-pins-host .opins__n{background:#fff !important;color:#e4572e !important}',
         '@media(max-width:880px){#orbit-pins-host{position:relative;z-index:1}#orbit-pins-host .opins{padding:0 8px 2px}#orbit-pins-host .opins__launch{width:30px;height:30px;top:6px}#orbit-pins-host .opins__card{max-width:calc(100% - 46px)!important;margin:4px 0 0 40px;border-radius:12px}#orbit-pins-host .opins__head{padding:4px 4px 2px 8px;gap:4px}#orbit-pins-host .opins__title{font-size:.72rem}#orbit-pins-host .opins__count{min-width:1rem;height:1rem;font-size:.62rem}#orbit-pins-host .opins__list{gap:3px;padding:0 6px 6px}#orbit-pins-host .opins__item{border-radius:8px}#orbit-pins-host .opins__sum{padding:3px 6px;gap:6px}#orbit-pins-host .opins__clip{white-space:nowrap;text-overflow:ellipsis;font-size:.78rem}#orbit-pins-host .opins__slot{min-width:1.05rem;height:1.05rem;font-size:.62rem}#orbit-pins-host .opins__body{gap:4px;padding:0 6px 3px 8px}#orbit-pins-host .opins__by--fold{font-size:.68rem}}',
         '@keyframes orx-pop{from{transform:translateY(12px) scale(.88);opacity:0}to{transform:none;opacity:1}}',
         '@keyframes orx-glow{0%,100%{box-shadow:0 10px 18px -10px rgba(0,0,0,.55),0 0 0 0 transparent}50%{box-shadow:0 14px 22px -8px rgba(0,0,0,.5),0 0 0 4px color-mix(in srgb,var(--orx-c,#3b82f6) 55%,transparent)}}',
@@ -1407,9 +1407,16 @@
         root.classList.remove('orx--set');
       }
       if (verify && !verify()) {
-        root.classList.remove('orx--set');
-        root.__orxSince = now;
-        return;
+        if (now - root.__orxSince < 900) {
+          root.classList.remove('orx--set');
+          if (!root.__orxTimer) {
+            root.__orxTimer = setTimeout(function () {
+              root.__orxTimer = 0;
+              paint();
+            }, 320);
+          }
+          return;
+        }
       }
       if (root.classList.contains('orx--set')) return;
       if (now - root.__orxSince < 280) {
@@ -1511,15 +1518,15 @@
       if (root.__orxSig === sig) {
         pinArchLayer(chan);
         pinStackLayer(chan);
-        armPeek(chan);
+        try { armPeek(chan); } catch (e) { /* le bouton reste affiché */ }
         return;
       }
       root.__orxSig = sig;
       var archKeep = 0;
       var archNow = root.querySelector('.orx__arch');
       if (archNow) archKeep = archNow.scrollTop;
-      armPeek(chan);
       render(chan);
+      try { armPeek(chan); } catch (e) { /* le bouton reste affiché */ }
       var archNext = root.querySelector('.orx__arch');
       if (archNext) {
         archNext.scrollTop = archKeep;
@@ -1536,6 +1543,15 @@
       pluginOrbit = orbit;
       loadDb();
       injectStyles();
+      document.addEventListener('mouseover', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('.opins__launch') : null;
+        if (btn) btn.classList.add('is-hot');
+      });
+      document.addEventListener('mouseout', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('.opins__launch') : null;
+        if (!btn || (ev.relatedTarget && btn.contains(ev.relatedTarget))) return;
+        btn.classList.remove('is-hot');
+      });
       console.info('[orbit-rss] loaded v' + ORX_VER);
       watchNav();
 
