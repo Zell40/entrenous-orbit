@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var ORX_VER = 35;
+  var ORX_VER = 36;
   var RSS = '+rss';
   var EV = '+ev';
   var MAX_ITEMS = 40;
@@ -551,6 +551,10 @@
         '.main > .orx.orx--drag{user-select:none}',
         '.orx__stack{display:flex;flex-direction:column;align-items:flex-end;width:100%;transform-origin:right top;transition:transform .5s ease,opacity .5s ease}',
         '.orx--fold .orx__stack{transform:translate(10px,-26px) scale(.12);opacity:0;pointer-events:none}',
+        '#orbit-pins-host .opins__launch{border-color:color-mix(in srgb,var(--opins,#e4572e) 42%,#1a120e);background:color-mix(in srgb,var(--opins,#e4572e) 58%,#1a120e);color:#fff;box-shadow:0 6px 16px -8px rgba(20,30,45,.45);transition:transform .16s ease,background .16s ease,box-shadow .16s ease}',
+        '#orbit-pins-host .opins__launch:hover{background:var(--opins,#e4572e);border-color:var(--opins,#e4572e);transform:translateY(-2px) scale(1.08);box-shadow:0 12px 20px -8px color-mix(in srgb,var(--opins,#e4572e) 75%,#000)}',
+        '#orbit-pins-host .opins__launch:active{transform:translateY(0) scale(.94);box-shadow:0 4px 10px -6px rgba(20,30,45,.4)}',
+        '#orbit-pins-host .opins__n{background:#fff;color:var(--opins,#e4572e)}',
         '@media(max-width:880px){#orbit-pins-host{position:relative;z-index:1}#orbit-pins-host .opins{padding:0 8px 2px}#orbit-pins-host .opins__launch{width:30px;height:30px;top:6px}#orbit-pins-host .opins__card{max-width:calc(100% - 46px)!important;margin:4px 0 0 40px;border-radius:12px}#orbit-pins-host .opins__head{padding:4px 4px 2px 8px;gap:4px}#orbit-pins-host .opins__title{font-size:.72rem}#orbit-pins-host .opins__count{min-width:1rem;height:1rem;font-size:.62rem}#orbit-pins-host .opins__list{gap:3px;padding:0 6px 6px}#orbit-pins-host .opins__item{border-radius:8px}#orbit-pins-host .opins__sum{padding:3px 6px;gap:6px}#orbit-pins-host .opins__clip{white-space:nowrap;text-overflow:ellipsis;font-size:.78rem}#orbit-pins-host .opins__slot{min-width:1.05rem;height:1.05rem;font-size:.62rem}#orbit-pins-host .opins__body{gap:4px;padding:0 6px 3px 8px}#orbit-pins-host .opins__by--fold{font-size:.68rem}}',
         '@keyframes orx-pop{from{transform:translateY(12px) scale(.88);opacity:0}to{transform:none;opacity:1}}',
         '@keyframes orx-glow{0%,100%{box-shadow:0 10px 18px -10px rgba(0,0,0,.55),0 0 0 0 transparent}50%{box-shadow:0 14px 22px -8px rgba(0,0,0,.5),0 0 0 4px color-mix(in srgb,var(--orx-c,#3b82f6) 55%,transparent)}}',
