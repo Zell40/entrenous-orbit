@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var ORX_VER = 38;
+  var ORX_VER = 39;
   var RSS = '+rss';
   var EV = '+ev';
   var MAX_ITEMS = 40;
@@ -589,6 +589,9 @@
         '.orx__link{display:inline-block;font-size:.74rem;font-weight:800;color:#1d4ed8;text-decoration:underline}',
         '.orx__bubble.is-photo .orx__link{color:#fff}',
         '.orx__chip{position:relative;z-index:4;display:inline-flex;align-items:center;gap:.35rem;border:0;background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff;border-radius:999px;padding:.32rem .75rem;font:inherit;font-size:.74rem;font-weight:800;letter-spacing:.01em;cursor:pointer;box-shadow:0 8px 18px -6px rgba(29,78,216,.75)}',
+        '.orx__chip.is-folded,.main>.orx .orx__chip.is-folded{width:34px;height:34px;min-width:34px;padding:0;gap:0;justify-content:center;border-radius:999px}',
+        '.orx__chip.is-folded svg{width:16px;height:16px;display:block;flex:none}',
+        '.orx__chip.is-folded .orx__n{position:absolute;top:-5px;right:-5px;box-shadow:0 0 0 2px var(--bg,#fff)}',
         '.orx__chip:hover{filter:brightness(1.06)}',
         '.orx__chip.is-on{background:linear-gradient(180deg,#1e40af,#1e3a8a);color:#fff}',
         '.orx__chip-x{display:inline-flex;align-items:center;justify-content:center;width:1.05rem;height:1.05rem;border-radius:999px;background:rgba(255,255,255,.22);font-size:.88rem;line-height:1;font-weight:800}',
@@ -904,6 +907,13 @@
       return '<div class="orx__arch">' + rows + '</div>';
     }
 
+    function infoIcon() {
+      return '<svg viewBox="0 0 24 24" aria-hidden="true">' +
+        '<circle cx="12" cy="7.1" r="1.45" fill="currentColor"/>' +
+        '<path d="M12 11.1v6.4" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
+        '</svg>';
+    }
+
     function newsIcon() {
       return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
         '<path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2z"/>' +
@@ -916,15 +926,16 @@
       var list = bubbles(chan);
       list.forEach(function (it) { fillImage(chan, it); });
       var n = unread(chan).length;
-      var chipClass = 'orx__chip' + (ui.archive ? ' is-on' : '');
+      var game = root.classList.contains('orx--game');
+      var foldedIcon = ui.folded && !ui.archive && !game;
+      var chipClass = 'orx__chip' + (ui.archive ? ' is-on' : '') + (foldedIcon ? ' is-folded' : '');
       var badge = n ? '<span class="orx__n">' + (n > 9 ? '9+' : String(n)) + '</span>' : '';
       var close = ui.archive ? '<span class="orx__chip-x" aria-hidden="true">×</span>' : '';
-      var game = root.classList.contains('orx--game');
       var portal = game || isNarrow();
       var showStack = !ui.archive && !game && !ui.folded;
       var label = pick({ fr: 'Actualités', en: 'News' });
       var tip = game ? label : pick({ fr: 'Glisser pour déplacer', en: 'Drag to move' });
-      var inner = game ? newsIcon() + badge : (esc(label) + badge + close);
+      var inner = game ? newsIcon() + badge : (foldedIcon ? infoIcon() + badge : (esc(label) + badge + close));
       root.innerHTML =
         '<button type="button" class="' + chipClass + '" data-act="chip" aria-label="' + esc(label) +
           '" aria-expanded="' + (ui.archive ? 'true' : 'false') + '" title="' + esc(tip) + '">' +
@@ -1515,7 +1526,7 @@
       harvest(chan);
       root.setAttribute('data-chan', chan);
       var sig = shown + '|' + ui.rev + '|' + ui.expanded + '|' + (ui.archive ? '1' : '0') + '|' +
-        ui.archiveId + '|' + unread(chan).length + '|' + itemsOf(chan).length;
+        (ui.folded ? 'f' : '') + '|' + ui.archiveId + '|' + unread(chan).length + '|' + itemsOf(chan).length;
       if (root.__orxSig === sig) {
         pinArchLayer(chan);
         pinStackLayer(chan);
