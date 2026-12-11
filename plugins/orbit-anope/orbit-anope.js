@@ -14,7 +14,7 @@
  * Les CTA n’apparaissent qu’après le splash de boot (écran de chargement).
  *
  * config.json:
- *   "plugins": [".../orbit-anope/orbit-anope.js?v=17"]
+ *   "plugins": [".../orbit-anope/orbit-anope.js?v=18"]
  */
 (function () {
   'use strict';
@@ -621,6 +621,15 @@
       var allowed = 'https://ieg.entrenous.chat';
       try { allowed = new URL(registerPage('')).origin; } catch (e) { /* keep default */ }
       if (ev.origin !== allowed) return;
+      var status = String(data.status || '');
+      var username = String(data.username || '').trim().slice(0, 30);
+      if (status === 'already') {
+        if (username) {
+          try { sessionStorage.setItem('entrenous-site-account', username); } catch (e) { /* ignore */ }
+          try { window.dispatchEvent(new Event('entrenous-site-account')); } catch (e) { /* ignore */ }
+        }
+        return;
+      }
       setRegister(false);
       markDismissed();
       setForced(null);
@@ -684,6 +693,14 @@
         if (st && typeof st.openSettings === 'function') st.openSettings('compte');
         else if (st && typeof st.setModal === 'function') st.setModal('settings');
       };
+      var openCreate = function () {
+        markDismissed();
+        try { sessionStorage.setItem('entrenous-account-tab', 'register'); } catch (e) { /* ignore */ }
+        try { window.dispatchEvent(new Event('entrenous-account-tab')); } catch (e) { /* ignore */ }
+        var st = orbit.state.get();
+        if (st && typeof st.openSettings === 'function') st.openSettings('compte');
+        else if (st && typeof st.setModal === 'function') st.setModal('settings');
+      };
       var kids = [
         h('button', { type: 'button', className: 'guestprompt__x', onClick: dismissLater, 'aria-label': close }, '×'),
         h('div', { className: 'guestprompt__ic', 'aria-hidden': true }, '🔐'),
@@ -710,7 +727,7 @@
           h('button', {
             type: 'button',
             className: 'guestprompt__primary',
-            onClick: function () { setRegister(true, nick); },
+            onClick: openCreate,
           }, create),
           h('button', { type: 'button', className: 'guestprompt__secondary', onClick: openSettings }, login)
         ),
