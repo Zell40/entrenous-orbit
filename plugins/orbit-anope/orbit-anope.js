@@ -14,7 +14,7 @@
  * Les CTA n’apparaissent qu’après le splash de boot (écran de chargement).
  *
  * config.json:
- *   "plugins": [".../orbit-anope/orbit-anope.js?v=13"]
+ *   "plugins": [".../orbit-anope/orbit-anope.js?v=14"]
  */
 (function () {
   'use strict';
@@ -949,7 +949,10 @@
           h('button', {
             type: 'button',
             className: 'guestprompt__primary',
-            onClick: function () { setRegister(true, ''); },
+            onClick: function (ev) {
+              if (ev && ev.preventDefault) ev.preventDefault();
+              setRegister(true, nick);
+            },
           }, create),
           h('button', { type: 'button', className: 'guestprompt__secondary', onClick: openSettings }, login)
         ),
