@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var ORX_VER = 41;
+  var ORX_VER = 42;
   var RSS = '+rss';
   var EV = '+ev';
   var MAX_ITEMS = 40;
@@ -592,9 +592,9 @@
         '.orx__link{display:inline-block;font-size:.74rem;font-weight:800;color:#1d4ed8;text-decoration:underline}',
         '.orx__bubble.is-photo .orx__link{color:#fff}',
         '.orx__chip{position:relative;z-index:4;display:inline-flex;align-items:center;gap:.35rem;border:0;background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff;border-radius:999px;padding:.32rem .75rem;font:inherit;font-size:.74rem;font-weight:800;letter-spacing:.01em;cursor:pointer;box-shadow:0 8px 18px -6px rgba(29,78,216,.75)}',
-        '.orx__chip.is-folded,.main>.orx .orx__chip.is-folded{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:36px;height:36px;min-width:36px;min-height:36px;padding:0;margin:0;gap:0;justify-content:center;border-radius:999px;background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff;font-size:1.15rem;font-weight:800;line-height:1;overflow:visible}',
+        '.orx__chip.is-folded,.main>.orx .orx__chip.is-folded{-webkit-appearance:none;appearance:none;box-sizing:border-box;width:34px;height:34px;min-width:34px;min-height:34px;padding:0;margin:0;gap:0;justify-content:center;border-radius:12px;background:linear-gradient(180deg,#3b82f6,#1d4ed8);color:#fff;font-size:18px;font-weight:800;line-height:1;overflow:visible;box-shadow:0 6px 16px -8px rgba(20,30,45,.35)}',
         '.main>.orx:has(.orx__chip.is-folded){width:max-content;max-width:none;max-height:none;overflow:visible;z-index:46 !important}',
-        '.orx__i{display:block;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;font-size:1.2rem;line-height:1}',
+        '.orx__i{display:block;font-family:Georgia,"Times New Roman",serif;font-style:italic;font-weight:700;font-size:18px;line-height:1}',
         '.orx__chip.is-folded .orx__n{position:absolute;top:-5px;right:-5px;box-shadow:0 0 0 2px var(--bg,#fff)}',
         '.orx__chip:hover{filter:brightness(1.06)}',
         '.orx__chip.is-on{background:linear-gradient(180deg,#1e40af,#1e3a8a);color:#fff}',
@@ -934,7 +934,7 @@
       var tip = game ? label : pick({ fr: 'Glisser pour déplacer', en: 'Drag to move' });
       var inner = game ? newsIcon() + badge : (foldedIcon ? '<span class="orx__i">i</span>' + badge : (esc(label) + badge + close));
       var chipStyle = foldedIcon
-        ? ' style="-webkit-appearance:none;appearance:none;box-sizing:border-box;width:36px;height:36px;min-width:36px;min-height:36px;padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:999px;background:#2563eb;color:#fff;line-height:1;font-size:1.15rem;font-weight:800;overflow:visible"'
+        ? ' style="-webkit-appearance:none;appearance:none;box-sizing:border-box;width:34px;height:34px;min-width:34px;min-height:34px;padding:0;margin:0;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:12px;background:#2563eb;color:#fff;line-height:1;font-size:18px;font-weight:800;overflow:visible;box-shadow:0 6px 16px -8px rgba(20,30,45,.35)"'
         : '';
       root.innerHTML =
         '<button type="button" class="' + chipClass + '"' + chipStyle + ' data-act="chip" aria-label="' + esc(label) +
