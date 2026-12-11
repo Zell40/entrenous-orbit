@@ -8,7 +8,7 @@
 (function () {
   'use strict';
 
-  var ORX_VER = 40;
+  var ORX_VER = 41;
   var RSS = '+rss';
   var EV = '+ev';
   var MAX_ITEMS = 40;
@@ -313,9 +313,12 @@
 
     function armPeek(chan) {
       var list = bubbles(chan);
-      var parked = root && (root.classList.contains('orx--set') || root.classList.contains('orx--game'));
-      if (!parked || drag.on || ui.archive || ui.expanded || ui.folding || !list.length) {
-        if (ui.archive || ui.expanded || !list.length) clearPeekTimer();
+      if (drag.on || ui.archive || ui.expanded || ui.folding) {
+        if (ui.archive || ui.expanded) clearPeekTimer();
+        return;
+      }
+      if (!list.length) {
+        clearPeekTimer();
         return;
       }
       var ids = list.map(function (it) { return it.id; }).join('\n');
@@ -921,7 +924,7 @@
       list.forEach(function (it) { fillImage(chan, it); });
       var n = unread(chan).length;
       var game = root.classList.contains('orx--game');
-      var foldedIcon = ui.folded && !ui.archive && !game;
+      var foldedIcon = !ui.archive && !game;
       var chipClass = 'orx__chip' + (ui.archive ? ' is-on' : '') + (foldedIcon ? ' is-folded' : '');
       var badge = n ? '<span class="orx__n">' + (n > 9 ? '9+' : String(n)) + '</span>' : '';
       var close = ui.archive ? '<span class="orx__chip-x" aria-hidden="true">×</span>' : '';
@@ -1462,7 +1465,12 @@
       root.style.right = '';
       var banner = topicBottom(hero);
       if (!banner) {
-        hidePlace();
+        var bar = shownBox(main.querySelector('.topbar'));
+        var mainBox = main.getBoundingClientRect();
+        var top = bar ? Math.max(8, Math.round(bar.bottom - mainBox.top + 8)) : 48;
+        root.style.top = top + 'px';
+        root.__orxPlace = 'chat:fallback';
+        root.classList.add('orx--set');
         return;
       }
       moveTop(banner.bottom + 8);
