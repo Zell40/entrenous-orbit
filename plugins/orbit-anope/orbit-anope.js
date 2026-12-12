@@ -459,6 +459,9 @@
         return;
       }
       if (cmd !== 'NOTICE') return;
+      var logged = stripIrc((msg.params && msg.params[1]) || '');
+      var loggedAs = logged.match(/USERS:\s*([^\s!]+)![^\s]+\s+is now identified as\s+(\S+)/i);
+      if (loggedAs && foldNick(loggedAs[1]) === foldNick(orbit.state.nick())) onIdentified();
       if (!/^nickserv$/i.test(String(msg.nick || '').trim())) return;
       var text = stripIrc((msg.params && msg.params[1]) || '');
       if (!text.trim()) return;
@@ -636,6 +639,7 @@
           try { sessionStorage.setItem('entrenous-confirm-email', username); } catch (e) { /* ignore */ }
           try { window.dispatchEvent(new Event('entrenous-confirm-email')); } catch (e) { /* ignore */ }
         }
+        if (data.identified) onIdentified();
         return;
       }
       if (status === 'parent' || status === 'site') return;
