@@ -1,10 +1,11 @@
 /*
- * orbit-pins — sujets épinglés d’un salon (module ircd m_pins).
+ * orbit-pins — sujets épinglés d’un salon (ChanServ cs_pins).
  *
- * Les sujets publiés arrivent en métadonnées de salon :
- *   entrenous.chat/pins = 1
- *   entrenous.chat/pin/1 … pin/N = texte
- * Les propositions restent privées : PINS #salon PENDING, réservé aux ops.
+ * Les sujets publiés arrivent en message-tags, comme le Petit Bac :
+ *   +entrenous.chat/pins=v1  +ev=on|off|sync|set|del
+ *   +slot +text +nick +account +ts
+ * TAGMSG au join (sync / off), NOTICE taguée dans le salon ensuite.
+ * Les propositions restent privées : réponses ChanServ, pas de tag salon.
  *
  *   @  PINS #salon ON|OFF|SET|DEL|ACCEPT|REJECT|PENDING
  *   +  PINS #salon PROPOSE
@@ -32,13 +33,12 @@
     var CMD = String(cfg.command || 'PINS').replace(/\s+/g, '').toUpperCase() || 'PINS';
     var MAX = clamp(Number(cfg.maxPins) || 5, 1, 20);
     var MAXTEXT = clamp(Number(cfg.maxText) || 200, 1, 4096);
-    var FLAG = 'entrenous.chat/pins';
-    var KEY_PREFIX = 'entrenous.chat/pin/';
+    var PIN = '+entrenous.chat/pins';
 
     var rev = 0;
     var listeners = new Set();
-    var subscribed = false;
-    var fetched = Object.create(null);
+    var joinChan = '';
+    var queryChan = '';
     var published = Object.create(null);
     var pins = Object.create(null);
     var reserve = Object.create(null);
@@ -84,13 +84,6 @@
         if (n >= 1 && n <= 20) return Math.round(n);
       } catch (e) { /* isupport pas encore là */ }
       return MAX;
-    }
-
-    function metaKeys() {
-      var keys = [FLAG];
-      var n = maxPins();
-      for (var i = 1; i <= n; i++) keys.push(KEY_PREFIX + i);
-      return keys;
     }
 
     function utf8len(text) {
@@ -169,28 +162,62 @@
       return pending[norm(chan)] || [];
     }
 
-    function hasMeta() {
-      return orbit.server.hasCap('draft/metadata-2') || orbit.server.hasCap('draft/metadata-3');
+    function tagVal(tags, name) {
+      if (!tags) return '';
+      if (Object.prototype.hasOwnProperty.call(tags, name)) return String(tags[name] == null ? '' : tags[name]);
+      var alt = name.charAt(0) === '+' ? name.slice(1) : '+' + name;
+      if (Object.prototype.hasOwnProperty.call(tags, alt)) return String(tags[alt] == null ? '' : tags[alt]);
+      return '';
     }
 
-    function ensureSub() {
-      if (subscribed || !hasMeta()) return subscribed;
-      subscribed = true;
-      orbit.irc.send('METADATA * SUB ' + metaKeys().join(' '));
-      return true;
+    function isChannelName(name) {
+      var c = String(name || '').charAt(0);
+      return c === '#' || c === '&';
     }
 
-    function fetchMeta(chan) {
-      if (!chan || !hasMeta()) return;
-      ensureSub();
+    function pinChannel(msg) {
+      var target = (msg.params && msg.params[0]) || '';
+      if (isChannelName(target)) return target;
+      if (isChannelName(joinChan)) return joinChan;
+      var active = activeChannel();
+      return isChannelName(active) ? active : '';
+    }
+
+    function applyPinTags(chan, tags) {
+      var ev = tagVal(tags, '+ev');
       var key = norm(chan);
-      if (fetched[key]) return;
-      fetched[key] = true;
-      orbit.irc.send('METADATA ' + chan + ' GET ' + metaKeys().join(' '));
+      if (!key) return;
+      if (ev === 'off') {
+        published[key] = false;
+        pins[key] = {};
+        bump();
+        return;
+      }
+      if (ev === 'on' || ev === 'sync') {
+        published[key] = true;
+        pins[key] = {};
+        bump();
+        return;
+      }
+      if (ev === 'set') {
+        var slot = tagVal(tags, '+slot');
+        var text = tagVal(tags, '+text');
+        if (!slot || !text) return;
+        published[key] = true;
+        pinMap(chan)[String(slot)] = { text: text, nick: tagVal(tags, '+nick') };
+        bump();
+        return;
+      }
+      if (ev === 'del') {
+        var gone = tagVal(tags, '+slot');
+        if (gone && pins[key]) delete pins[key][String(gone)];
+        bump();
+      }
     }
 
     function sendPins(chan, rest) {
       if (!chan) return;
+      queryChan = chan;
       orbit.irc.send(CMD + ' ' + chan + ' ' + rest);
     }
 
@@ -199,57 +226,10 @@
       orbit.irc.send(CMD + ' ' + chan + ' ' + verb + ' :' + clean);
     }
 
-    var authorWait = Object.create(null);
-    function requestAuthors(chan) {
-      var key = norm(chan);
-      var now = Date.now();
-      if (authorWait[key] && now - authorWait[key] < 3000) return;
-      authorWait[key] = now;
-      sendPins(chan, 'LIST');
-    }
-
     function refreshOps(chan) {
       sendPins(chan, 'STATUS');
       sendPins(chan, 'LIST');
       if (isManager(chan)) sendPins(chan, 'PENDING');
-    }
-
-    function applyMeta(target, key, value, cleared) {
-      if (!target || target.charAt(0) !== '#' && target.charAt(0) !== '&') return;
-      var chan = norm(target);
-      if (key === FLAG) {
-        published[chan] = !cleared && value === '1';
-        if (!published[chan]) pins[chan] = {};
-        bump();
-        return;
-      }
-      if (key.indexOf(KEY_PREFIX) !== 0) return;
-      var slot = key.slice(KEY_PREFIX.length);
-      if (!/^[1-9][0-9]*$/.test(slot)) return;
-      var map = pinMap(chan);
-      if (cleared || !value) delete map[slot];
-      else {
-        var known = reserve[chan] && reserve[chan][slot] && reserve[chan][slot].nick;
-        var nick = (map[slot] && map[slot].nick) || known || '';
-        map[slot] = { text: value, nick: nick };
-        if (!nick) requestAuthors(target);
-      }
-      bump();
-    }
-
-    function parseMeta(msg) {
-      var params = msg.params || [];
-      var idx = -1;
-      for (var i = 0; i < params.length; i++) {
-        if (String(params[i]).indexOf('entrenous.chat/') === 0) { idx = i; break; }
-      }
-      if (idx < 1) return;
-      var target = String(params[idx - 1] || '');
-      var key = String(params[idx]);
-      var vis = params[idx + 1];
-      var value = vis === '*' && params.length > idx + 2 ? String(params[idx + 2]) : '';
-      var cleared = msg.command === '766' || vis !== '*' || !value;
-      applyMeta(target, key, value, cleared);
     }
 
     function rememberPin(chan, slot, text, nick) {
@@ -295,131 +275,147 @@
       return at < 0 ? '' : raw.slice(at);
     }
 
-    function takeBody(text) {
-      var raw = String(text || '').trim();
-      var mark = '*** ' + CMD + ' :';
-      if (raw.indexOf(mark) === 0) return raw.slice(mark.length).trim();
-      var live = CMD + ' :';
-      if (raw.indexOf(live) === 0) return raw.slice(live.length).trim();
-      return '';
+    function plain(text) {
+      return String(text || '')
+        .replace(/[\u0002\u001f\u001d\u001e\u0011\u0016]/g, '')
+        .replace(/\u0003\d{0,2}(,\d{1,2})?/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
     }
 
-    function onPinsNotice(target, text) {
-      var body = takeBody(text);
+    function replyChannel(body) {
+      return channelIn(body) || queryChan || activeChannel();
+    }
+
+    function onServiceReply(text) {
+      var body = plain(text);
       if (!body) return;
-      var chan = channelIn(body) || statusChannel(target) || activeChannel();
-      if (!chan) return;
+      var chan = replyChannel(body);
       var key = norm(chan);
 
+      var managers = body.match(/^(.+) proposes pinned topic (\d+): (.*)$/i);
+      if (managers && chan) {
+        upsertPending(chan, managers[2], managers[1], managers[3]);
+        bump();
+        return;
+      }
       var proposed = body.match(/^(\S+) propose #(\d+) : (.*)$/);
-      if (proposed) {
+      if (proposed && chan) {
         upsertPending(chan, proposed[2], proposed[1], proposed[3]);
         bump();
         return;
       }
 
-      var row = body.match(/^(\d+) : (.*) \(par (\S+)\)$/);
-      if (row) {
-        rememberPin(chan, row[1], row[2], row[3]);
+      var pendingRow = body.match(/^Proposal (\d+) by (\S+): (.*)$/i);
+      if (pendingRow && chan) {
+        upsertPending(chan, pendingRow[1], pendingRow[2], pendingRow[3]);
         bump();
         return;
       }
-
-      if (/^Aucune proposition/.test(body)) {
-        pending[key] = [];
-        bump();
-        return;
-      }
-      if (/^Aucun sujet épinglé/.test(body)) {
-        reserve[key] = {};
-        bump();
-        return;
-      }
-
       var prop = body.match(/^Proposition (\d+) par (\S+) : (.*)$/);
-      if (prop) {
+      if (prop && chan) {
         upsertPending(chan, prop[1], prop[2], prop[3]);
         bump();
         return;
       }
 
-      var sent = body.match(/^Proposition (\d+) envoyée aux opérateurs de (\S+)/);
+      var none = body.match(/^There are no proposals waiting on (\S+)/i);
+      if (none) {
+        pending[norm(none[1])] = [];
+        bump();
+        return;
+      }
+      if (/^Aucune proposition/.test(body) && key) {
+        pending[key] = [];
+        bump();
+        return;
+      }
+
+      var sent = body.match(/^Proposal (\d+) was sent to the operators of (\S+)/i);
       if (sent) {
-        showNote(key, pick({
+        showNote(norm(sent[2]), pick({
           fr: 'Sujet proposé aux opérateurs de ' + sent[2] + '. Il est en attente de validation.',
           en: 'Topic proposed to the operators of ' + sent[2] + '. It is waiting for approval.',
         }), true);
         bump();
         return;
       }
+      var sentFr = body.match(/^Proposition (\d+) envoyée aux opérateurs de (\S+)/);
+      if (sentFr) {
+        showNote(norm(sentFr[2]), pick({
+          fr: 'Sujet proposé aux opérateurs de ' + sentFr[2] + '. Il est en attente de validation.',
+          en: 'Topic proposed to the operators of ' + sentFr[2] + '. It is waiting for approval.',
+        }), true);
+        bump();
+        return;
+      }
 
-      var dropped = body.match(/^Proposition (\d+) refusée/);
+      var dropped = body.match(/^Proposal (\d+) was rejected on (\S+)/i);
       if (dropped) {
-        dropPending(chan, dropped[1]);
+        dropPending(dropped[2], dropped[1]);
+        showNote(norm(dropped[2]), body);
+        bump();
+        return;
+      }
+      var droppedFr = body.match(/^Proposition (\d+) refusée/);
+      if (droppedFr && chan) {
+        dropPending(chan, droppedFr[1]);
         showNote(key, body);
         bump();
         return;
       }
-      var accepted = body.match(/^Proposition (\d+) acceptée comme sujet (\d+)/);
+
+      var accepted = body.match(/^Proposal (\d+) is now pinned topic (\d+) on (\S+)/i);
       if (accepted) {
-        var kept = null;
-        (pending[key] || []).forEach(function (item) {
-          if (String(item.id) === String(accepted[1])) kept = item;
-        });
-        if (kept && kept.nick) rememberPin(chan, accepted[2], kept.text, kept.nick);
-        dropPending(chan, accepted[1]);
-        showNote(key, body);
-        requestAuthors(chan);
+        dropPending(accepted[3], accepted[1]);
+        showNote(norm(accepted[3]), body);
         bump();
         return;
       }
-
-      if (/^Les sujets épinglés sont (déjà )?désactivés sur/.test(body)) {
-        published[key] = false;
-        waiting[key] = false;
-        bump();
-        return;
-      }
-      if (/^(#\S+) : activé, \d+ sujet/.test(body) || /^(#\S+) : désactivé, \d+ sujet/.test(body)) {
-        published[key] = / : activé,/.test(body);
-        waiting[key] = false;
-        bump();
-        return;
-      }
-      if (/désactiv/.test(body)) {
-        published[key] = false;
-        waiting[key] = false;
-        showNote(key, body);
-        bump();
-        return;
-      }
-      if (/activés|armés/.test(body)) {
-        published[key] = true;
-        waiting[key] = /pas encore publi|marqué enregistré/.test(body);
-        showNote(key, body);
-        bump();
-        return;
-      }
-      if (/en attente du mode enregistré|ne sont pas encore publiés|Sujets en réserve/.test(body)) {
-        waiting[key] = true;
-        showNote(key, body);
-        bump();
-        return;
-      }
-      if (/^Sujet \d+ supprimé/.test(body)) {
-        var gone = body.match(/^Sujet (\d+) supprimé/);
-        if (gone) forgetPin(chan, gone[1]);
-        showNote(key, body);
-        bump();
-        return;
-      }
-      if (/^Sujet \d+ (publié|enregistré)/.test(body)) {
+      var acceptedFr = body.match(/^Proposition (\d+) acceptée comme sujet (\d+)/);
+      if (acceptedFr && chan) {
+        dropPending(chan, acceptedFr[1]);
         showNote(key, body);
         bump();
         return;
       }
 
-      if (/vide|trop long|déjà|introuvable|Attends|Limite|emplacements|refuse|inconnue|Usage|insuffisant|éteints|désactivés sont/.test(body)) {
+      var listed = body.match(/^(\d+): (.*) \(by (\S+)\)$/i);
+      if (listed && chan) {
+        rememberPin(chan, listed[1], listed[2], listed[3]);
+        var live = pinMap(chan);
+        if (published[key]) {
+          if (!live[listed[1]]) live[listed[1]] = { text: listed[2], nick: listed[3] };
+          else if (!live[listed[1]].nick) live[listed[1]].nick = listed[3];
+        }
+        bump();
+        return;
+      }
+      var row = body.match(/^(\d+) : (.*) \(par (\S+)\)$/);
+      if (row && chan) {
+        rememberPin(chan, row[1], row[2], row[3]);
+        bump();
+        return;
+      }
+
+      var status = body.match(/^(\S+): pinned topics are (shown|hidden)/i);
+      if (status) {
+        var shown = status[2].toLowerCase() === 'shown';
+        published[norm(status[1])] = shown;
+        if (!shown) pins[norm(status[1])] = {};
+        bump();
+        return;
+      }
+      var toggled = body.match(/^Pinned topics are now (shown|hidden) on (\S+)/i);
+      if (toggled) {
+        var on = toggled[1].toLowerCase() === 'shown';
+        published[norm(toggled[2])] = on;
+        if (!on) pins[norm(toggled[2])] = {};
+        bump();
+        return;
+      }
+
+      if (/empty|too long|already a pinned|no proposal|all pinned topic slots|wait a moment|daily proposal|need the |slot must|text is empty|trop long|déjà|introuvable|Attends|Limite|emplacements/i.test(body) && key) {
         showNote(key, body);
         bump();
       }
@@ -427,18 +423,30 @@
 
     function onRaw(msg) {
       if (!msg) return;
-      if (msg.command === 'METADATA' || msg.command === '761' || msg.command === '766') {
-        parseMeta(msg);
-        return;
+      var cmd = String(msg.command || '').toUpperCase();
+      if (cmd === 'TAGMSG' || cmd === 'NOTICE' || cmd === 'PRIVMSG') {
+        if (tagVal(msg.tags, PIN) === 'v1') {
+          var chan = pinChannel(msg);
+          if (chan) applyPinTags(chan, msg.tags || {});
+          return;
+        }
       }
-      if (msg.command === 'NOTICE') {
-        var text = (msg.params && msg.params[msg.params.length - 1]) || '';
-        if (text.indexOf('*** ' + CMD + ' :') === 0 || text.indexOf(CMD + ' : ') === 0) {
-          onPinsNotice(msg.params[0], text);
+      if (cmd === 'NOTICE' || cmd === 'PRIVMSG') {
+        if (/^chanserv$/i.test(String(msg.nick || ''))) {
+          var text = (msg.params && msg.params[msg.params.length - 1]) || '';
+          onServiceReply(text);
         }
         return;
       }
-      if (msg.command === 'JOIN' || msg.command === 'PART' || msg.command === 'QUIT' || msg.command === 'NICK' || msg.command === 'MODE' || msg.command === '353' || msg.command === '366') {
+      if (cmd === 'JOIN') {
+        var me = String(orbit.state.nick() || '').toLowerCase();
+        var who = String(msg.nick || '').toLowerCase();
+        var joined = (msg.params && msg.params[0]) || '';
+        if (me && who === me && isChannelName(joined)) joinChan = joined;
+        bump();
+        return;
+      }
+      if (cmd === 'PART' || cmd === 'QUIT' || cmd === 'NICK' || cmd === 'MODE' || cmd === '353' || cmd === '366') {
         bump();
       }
     }
@@ -926,9 +934,6 @@
       var setLocked = lockState[1];
       var tip = hover || locked;
       useEffect(function () {
-        if (chan) fetchMeta(chan);
-      }, [chan]);
-      useEffect(function () {
         if (!locked) return undefined;
         function close(event) {
           var node = event.target;
@@ -982,10 +987,6 @@
         placeBesideNews();
       });
 
-      useEffect(function () {
-        if (chan) fetchMeta(chan);
-      }, [chan]);
-
       if (!ready || !hostEl || !chan || (!wantsCard(chan) && !wantsLauncher(chan))) {
         if (hostEl) hostEl.hidden = true;
         return null;
@@ -998,32 +999,22 @@
     orbit.addUi('overlay', function () { return html`<${PinsOverlay} />`; });
     orbit.addUi('chanadmin_topic', function () { return html`<${PinsAdminSwitch} />`; });
     orbit.addMessageFilter(function (message) {
-      if (!message || message.command !== 'NOTICE') return false;
-      var text = message.text || '';
-      if (text.indexOf('*** ' + CMD + ' :') === 0) return true;
-      return text.indexOf(CMD + ' : ') === 0 && / propose #/.test(text);
+      if (!message) return false;
+      var cmd = String(message.command || '').toUpperCase();
+      if (cmd !== 'NOTICE' && cmd !== 'PRIVMSG') return false;
+      return tagVal(message.tags, PIN) === 'v1';
     });
 
     orbit.on('raw', onRaw);
     orbit.on('connected', function () {
-      subscribed = false;
-      fetched = Object.create(null);
-      ensureSub();
-      var chan = activeChannel();
-      if (chan) fetchMeta(chan);
+      joinChan = '';
+      queryChan = '';
+      published = Object.create(null);
+      pins = Object.create(null);
+      pending = Object.create(null);
       bump();
     });
-    orbit.on('buffer.active', function () {
-      var chan = activeChannel();
-      if (chan) fetchMeta(chan);
-      bump();
-    });
-    orbit.on('status', function (status) {
-      if (status === 'registered') {
-        subscribed = false;
-        ensureSub();
-      }
-      bump();
-    });
+    orbit.on('buffer.active', function () { bump(); });
+    orbit.on('status', function () { bump(); });
   });
 })();
