@@ -7,10 +7,10 @@
  * TAGMSG au join (sync / off), NOTICE taguée dans le salon ensuite.
  * Les propositions restent privées : réponses ChanServ, pas de tag salon.
  *
- *   @  PRIVMSG ChanServ :PINS #salon ON|OFF|SET|DEL|ACCEPT|REJECT|PENDING
- *   +  PRIVMSG ChanServ :PINS #salon PROPOSE
- *   (jamais une commande IRC brute — le serveur répondrait 421)
- *   tout le salon lit les sujets publiés
+ *   Lecture : uniquement les message-tags (+entrenous.chat/pins) — pas de commande.
+ *   Écriture (identifié) : PRIVMSG ChanServ :PINS #salon …
+ *     @ ON|OFF|SET|DEL|ACCEPT|REJECT|PENDING   + PROPOSE
+ *   Jamais de PINS brut (421) ni de poll STATUS/LIST à chaque changement de salon.
  *
  * La croix masque le panneau sur ce navigateur. L’épingle en haut à gauche
  * le rouvre. Un seul sujet est déplié à la fois.
@@ -216,33 +216,28 @@
       }
     }
 
+    function identified() {
+      var st = orbit.state.get();
+      return !!(st && String(st.account || '').trim());
+    }
+
     function sendPins(chan, rest) {
-      if (!chan) return;
+      if (!chan || !identified()) return;
       queryChan = chan;
-      // cs_pins is a ChanServ command, not an ircd verb (raw PINS → 421 + beep).
+      // cs_pins is ChanServ-only — never a raw ircd verb (that was the 421 + beep).
       orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + rest);
     }
 
     function sendText(chan, verb, text) {
+      if (!chan || !identified()) return;
       var clean = String(text || '').replace(/[\r\n\t]+/g, ' ').replace(/ +/g, ' ').trim();
       orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + verb + ' :' + clean);
     }
 
-    var refreshTimer = 0;
-    var refreshWant = '';
-    function refreshOps(chan) {
-      if (!chan) return;
-      refreshWant = chan;
-      if (refreshTimer) return;
-      // One burst per channel switch / panel open (STATUS + LIST + PENDING).
-      refreshTimer = setTimeout(function () {
-        refreshTimer = 0;
-        var target = refreshWant;
-        if (!target) return;
-        sendPins(target, 'STATUS');
-        sendPins(target, 'LIST');
-        if (isManager(target)) sendPins(target, 'PENDING');
-      }, 120);
+    /** Propositions privées : seulement quand l’opérateur ouvre ce volet. */
+    function askPending(chan) {
+      if (!chan || !isManager(chan)) return;
+      sendPins(chan, 'PENDING');
     }
 
     function rememberPin(chan, slot, text, nick) {
@@ -493,7 +488,6 @@
       delete dismissed[key];
       forced[key] = true;
       orbit.storage.set('dismissed', dismissed);
-      refreshOps(chan);
       bump();
     }
 
@@ -770,10 +764,6 @@
       var setActs = actsState[1];
       var showReserve = manager && !published[key] && rows.length > 0;
 
-      useEffect(function () {
-        refreshOps(chan);
-      }, [chan, manager]);
-
       var used = Object.create(null);
       rows.forEach(function (row) { used[row.slot] = true; });
       var free = [];
@@ -844,7 +834,7 @@
             <span class="opins__spacer"></span>
             <div class="opins__tools">
               ${manager ? html`<button type="button" class=${'opins__tool' + (creating ? ' is-on' : '')} title=${pick({ fr: 'Nouveau sujet', en: 'New topic' })} aria-label=${pick({ fr: 'Nouveau sujet', en: 'New topic' })} onClick=${openCreate}>${iconWrite(16)}</button>` : null}
-              ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'pending' ? ' is-on' : '')} title=${pick({ fr: 'Propositions', en: 'Proposals' })} aria-label=${pick({ fr: 'Propositions', en: 'Proposals' })} onClick=${function () { setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}${proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
+              ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'pending' ? ' is-on' : '')} title=${pick({ fr: 'Propositions', en: 'Proposals' })} aria-label=${pick({ fr: 'Propositions', en: 'Proposals' })} onClick=${function () { var open = sheet !== 'pending'; setSheet(open ? 'pending' : ''); if (open) askPending(chan); }}>${iconInbox(16)}${proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
               ${voice && !manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'propose' ? ' is-on' : '')} title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}</button>` : null}
             </div>
             ${(manager || (voice && !manager)) ? html`<button type="button" class=${'opins__tool opins__more' + (menu ? ' is-on' : '')} title=${pick({ fr: 'Actions', en: 'Actions' })} aria-label=${pick({ fr: 'Actions', en: 'Actions' })} aria-expanded=${menu} onClick=${function () { setMenu(!menu); }}>${iconDots(16)}${manager && proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
@@ -853,7 +843,7 @@
           ${menu ? html`<div class="opins__menu">
             ${manager ? html`<button type="button" onClick=${function () { setMenu(false); sendPins(chan, published[key] ? 'OFF' : 'ON'); }}>${iconPower(15)}<span>${published[key] ? pick({ fr: 'Désactiver', en: 'Turn off' }) : pick({ fr: 'Activer', en: 'Turn on' })}</span></button>` : null}
             ${manager ? html`<button type="button" onClick=${function () { setMenu(false); openCreate(); }}>${iconWrite(16)}<span>${pick({ fr: 'Nouveau sujet', en: 'New topic' })}</span></button>` : null}
-            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'pending' ? '' : 'pending'); refreshOps(chan); }}>${iconInbox(16)}<span>${pick({ fr: 'Propositions', en: 'Proposals' })}${proposals.length ? ' ' + proposals.length : ''}</span></button>` : null}
+            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); var open = sheet !== 'pending'; setSheet(open ? 'pending' : ''); if (open) askPending(chan); }}>${iconInbox(16)}<span>${pick({ fr: 'Propositions', en: 'Proposals' })}${proposals.length ? ' ' + proposals.length : ''}</span></button>` : null}
             ${voice && !manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}<span>${pick({ fr: 'Proposer', en: 'Propose' })}</span></button>` : null}
           </div>` : null}
           ${note[key] ? html`<p class=${'opins__note' + (noteOk[key] ? ' opins__note--ok' : '')}>${note[key]}</p>` : null}
