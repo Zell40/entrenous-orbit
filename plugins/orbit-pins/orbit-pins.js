@@ -7,8 +7,9 @@
  * TAGMSG au join (sync / off), NOTICE taguée dans le salon ensuite.
  * Les propositions restent privées : réponses ChanServ, pas de tag salon.
  *
- *   @  PINS #salon ON|OFF|SET|DEL|ACCEPT|REJECT|PENDING
- *   +  PINS #salon PROPOSE
+ *   @  PRIVMSG ChanServ :PINS #salon ON|OFF|SET|DEL|ACCEPT|REJECT|PENDING
+ *   +  PRIVMSG ChanServ :PINS #salon PROPOSE
+ *   (jamais une commande IRC brute — le serveur répondrait 421)
  *   tout le salon lit les sujets publiés
  *
  * La croix masque le panneau sur ce navigateur. L’épingle en haut à gauche
@@ -218,18 +219,30 @@
     function sendPins(chan, rest) {
       if (!chan) return;
       queryChan = chan;
-      orbit.irc.send(CMD + ' ' + chan + ' ' + rest);
+      // cs_pins is a ChanServ command, not an ircd verb (raw PINS → 421 + beep).
+      orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + rest);
     }
 
     function sendText(chan, verb, text) {
       var clean = String(text || '').replace(/[\r\n\t]+/g, ' ').replace(/ +/g, ' ').trim();
-      orbit.irc.send(CMD + ' ' + chan + ' ' + verb + ' :' + clean);
+      orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + verb + ' :' + clean);
     }
 
+    var refreshTimer = 0;
+    var refreshWant = '';
     function refreshOps(chan) {
-      sendPins(chan, 'STATUS');
-      sendPins(chan, 'LIST');
-      if (isManager(chan)) sendPins(chan, 'PENDING');
+      if (!chan) return;
+      refreshWant = chan;
+      if (refreshTimer) return;
+      // One burst per channel switch / panel open (STATUS + LIST + PENDING).
+      refreshTimer = setTimeout(function () {
+        refreshTimer = 0;
+        var target = refreshWant;
+        if (!target) return;
+        sendPins(target, 'STATUS');
+        sendPins(target, 'LIST');
+        if (isManager(target)) sendPins(target, 'PENDING');
+      }, 120);
     }
 
     function rememberPin(chan, slot, text, nick) {
