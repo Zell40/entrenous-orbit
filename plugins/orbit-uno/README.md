@@ -9,7 +9,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 ## Prérequis
 
 - Orbit avec `on('raw')` et **message-tags**
-- Plugin Limnoria **Uno** ≥ 1.1 chargé (`#Uno.chat`)
+- Plugin Limnoria **Uno** ≥ 1.2 chargé (`#Uno.chat`)
 
 ## Installation
 
@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=2"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=3"
 ]
 ```
 
@@ -35,7 +35,8 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 | `hand` (privé) | cartes du joueur (`+chan`, `+cards`) |
 | `uno` / `win` / `game_end` | temps forts |
 
-Commandes Orbit : `uno`, `rejoindre`, `play`, `draw`, `pass`, `color`, `sync`.
+Commandes Orbit : `uno`, `rejoindre`, `solo`, `play`, `draw`, `pass`, `color`, `sync`.
+Si un seul humain est inscrit, le bot ajoute un joueur **IA**. `solo` lance tout de suite une manche contre l’IA.
 
 ## Développement local (WSL)
 

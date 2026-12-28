@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 2;
+  var UNO_VER = 3;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -82,7 +82,7 @@
         defaultCollapsed: !!c.defaultCollapsed,
         botNicks: Array.isArray(c.botNicks) && c.botNicks.length
           ? c.botNicks.map(function (n) { return String(n || '').toLowerCase(); })
-          : ['uno']
+          : ['uno', 'ia']
       };
     }
 
@@ -402,6 +402,7 @@
         turn: '',
         order: [],
         counts: {},
+        bots: [],
         deck: 0,
         drew: false,
         picker: '',
@@ -500,6 +501,7 @@
         turn: tagVal(tags, '+turn'),
         order: parseOrder(tagVal(tags, '+order')),
         counts: parseCounts(tagVal(tags, '+counts'), parseOrder(tagVal(tags, '+order'))),
+        bots: parseOrder(tagVal(tags, '+bots')),
         deck: Number(tagVal(tags, '+deck') || 0),
         drew: tagVal(tags, '+drew') === '1',
         picker: tagVal(tags, '+picker'),
@@ -509,15 +511,18 @@
         n: Number(tagVal(tags, '+n') || 0),
         left: left,
         deadline: left > 0 ? Date.now() + left * 1000 : 0,
-        toast: phaseToast(phase, tagVal(tags, '+turn'), tagVal(tags, '+paused') === '1')
+        toast: phaseToast(phase, tagVal(tags, '+turn'), tagVal(tags, '+paused') === '1', parseOrder(tagVal(tags, '+bots')))
       });
     }
 
-    function phaseToast(phase, turn, paused) {
+    function phaseToast(phase, turn, paused, bots) {
       if (paused) return pick({ fr: 'Partie en pause', en: 'Game paused' });
       if (phase === 'join') return pick({ fr: 'Inscriptions ouvertes', en: 'Join now' });
       if (phase === 'cycle') return pick({ fr: 'Prochaine manche bientôt', en: 'Next round soon' });
-      if (phase === 'play' && turn) return pick({ fr: 'Tour de ', en: 'Turn: ' }) + turn;
+      if (phase === 'play' && turn) {
+        if (isAiNick({ bots: bots || [] }, turn)) return pick({ fr: 'Tour de l’IA', en: 'AI turn' });
+        return pick({ fr: 'Tour de ', en: 'Turn: ' }) + turn;
+      }
       return '';
     }
 
@@ -746,6 +751,7 @@
       var fallback = {
         uno: '!uno',
         rejoindre: 'rejoindre',
+        solo: 'solo',
         play: 'j ' + (arg || ''),
         draw: 'pi',
         pass: 'pa',
@@ -803,6 +809,26 @@
         '</div>';
     }
 
+    function isAiNick(game, nick) {
+      var n = String(nick || '').toLowerCase();
+      if (!n) return false;
+      var bots = (game && game.bots) || [];
+      if (bots.some(function (b) { return String(b).toLowerCase() === n; })) return true;
+      return n === 'ia' || /^ia\d+$/.test(n);
+    }
+
+    function humanCount(game) {
+      var order = (game && game.order) || [];
+      return order.filter(function (n) { return !isAiNick(game, n); }).length;
+    }
+
+    function nickChip(game, nick) {
+      return '<span class="ouno-chip' + (isAiNick(game, nick) ? ' ouno-chip--ai' : '') + '">' +
+        escHtml(nick) +
+        (isAiNick(game, nick) ? ' <b>IA</b>' : '') +
+        '</span>';
+    }
+
     function opponentsHtml(game, me) {
       var order = game.order && game.order.length ? game.order : Object.keys(game.counts || {});
       var others = order.filter(function (n) { return String(n).toLowerCase() !== String(me || '').toLowerCase(); });
@@ -814,8 +840,10 @@
         var n = (game.counts && game.counts[nick]) || 0;
         var active = String(game.turn || '').toLowerCase() === String(nick).toLowerCase();
         var uno = n === 1;
-        return '<div class="ouno-opp' + (active ? ' ouno-opp--turn' : '') + (uno ? ' ouno-opp--uno' : '') + '">' +
+        var ai = isAiNick(game, nick);
+        return '<div class="ouno-opp' + (active ? ' ouno-opp--turn' : '') + (uno ? ' ouno-opp--uno' : '') + (ai ? ' ouno-opp--ai' : '') + '">' +
           '<div class="ouno-opp__name">' + escHtml(nick) +
+            (ai ? ' <b>IA</b>' : '') +
             (uno ? ' <b>UNO</b>' : '') +
             '<span>' + n + '</span></div>' +
           '<div class="ouno-opp__cards">' + backsHtml(n, true) + '</div></div>';
@@ -834,6 +862,7 @@
           '<ul class="ouno-modal__list">' +
           '<li><b>Lancer</b> — bouton ou <code>!uno</code></li>' +
           '<li><b>Rejoindre</b> — pendant le délai d’inscription</li>' +
+          '<li><b>Jouer contre l’IA</b> — si tu es seul, bouton ou <code>solo</code></li>' +
           '<li><b>Jouer</b> — clique une carte de ta main, ou <code>j R5</code></li>' +
           '<li><b>Piocher / Passer</b> — pile de pioche, puis Passer si besoin</li>' +
           '<li><b>Couleur</b> — après un joker, choisis Rouge / Vert / Bleu / Jaune</li>' +
@@ -883,19 +912,22 @@
         return '<div class="ouno-idle">' +
           '<div class="ouno-idle__logo">UNO</div>' +
           '<p>' + escHtml(pick({
-            fr: 'Lance une session, puis rejoins la table. Tes cartes, la pioche et la pose s’affichent ici.',
-            en: 'Start a session, then join. Your hand, draw pile and discard appear here.'
+            fr: 'Lance une session, puis rejoins la table. Si tu es seul, un joueur IA peut jouer avec toi.',
+            en: 'Start a session, then join. If you are alone, an AI player can join you.'
           })) + '</p>' +
           '<div class="ouno-row">' +
           '<button type="button" class="ouno-btn" data-act="start">' +
             escHtml(pick({ fr: 'Lancer une session', en: 'Start session' })) + '</button>' +
+          '<button type="button" class="ouno-btn ghost" data-act="solo">' +
+            escHtml(pick({ fr: 'Jouer contre l’IA', en: 'Play vs AI' })) + '</button>' +
           '</div></div>';
       }
 
       if (game.phase === 'join' || game.phase === 'cycle') {
         var names = (game.order || []).map(function (n) {
-          return '<span class="ouno-chip">' + escHtml(n) + '</span>';
+          return nickChip(game, n);
         }).join('');
+        var canSolo = game.phase === 'join' && humanCount(game) <= 1;
         return '<div class="ouno-idle">' +
           '<div class="ouno-idle__logo">UNO</div>' +
           '<p>' + escHtml(game.phase === 'join'
@@ -904,11 +936,17 @@
             (left ? ' · <b>' + left + 's</b>' : '') + '</p>' +
           '<div class="ouno-chips">' + (names || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
           (game.phase === 'join'
-            ? '<button type="button" class="ouno-btn" data-act="join">' +
+            ? '<div class="ouno-row">' +
+              '<button type="button" class="ouno-btn" data-act="join">' +
               escHtml(inGame
                 ? pick({ fr: 'Tu es inscrit', en: 'You are in' })
                 : pick({ fr: 'Rejoindre la partie', en: 'Join game' })) +
-              '</button>'
+              '</button>' +
+              (canSolo
+                ? '<button type="button" class="ouno-btn ghost" data-act="solo">' +
+                  escHtml(pick({ fr: 'Jouer contre l’IA', en: 'Play vs AI' })) + '</button>'
+                : '') +
+              '</div>'
             : '') +
           '</div>';
       }
@@ -947,7 +985,11 @@
             ? (game.drew
               ? pick({ fr: 'Joue la carte piochée ou passe', en: 'Play the drawn card or pass' })
               : pick({ fr: 'À toi de jouer', en: 'Your turn' }))
-            : ((game.turn ? pick({ fr: 'Tour de ', en: 'Turn: ' }) + game.turn : ''))));
+            : ((game.turn
+              ? (isAiNick(game, game.turn)
+                ? pick({ fr: 'Tour de l’IA', en: 'AI turn' })
+                : pick({ fr: 'Tour de ', en: 'Turn: ' }) + game.turn)
+              : ''))));
 
       return '<div class="ouno-table">' +
         '<div class="ouno-opps">' + opponentsHtml(game, me) + '</div>' +
@@ -1066,6 +1108,8 @@
         '.ouno-opp{min-width:7.5rem;padding:.35rem .45rem;border-radius:12px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.08)}',
         '.ouno-opp--turn{border-color:#facc15;box-shadow:0 0 0 1px #facc15}',
         '.ouno-opp--uno{background:rgba(185,28,28,.35)}',
+        '.ouno-opp--ai{border-color:#60a5fa}',
+        '.ouno-chip--ai{background:rgba(96,165,250,.28)}',
         '.ouno-opp__name{display:flex;justify-content:space-between;gap:.4rem;font-weight:800;font-size:.75rem;margin-bottom:.25rem}',
         '.ouno-opp__cards{display:flex;align-items:center;min-height:42px}',
         '.ouno-opp__cards .ouno-card{margin-left:-16px}',
@@ -1176,6 +1220,7 @@
         }
         if (act === 'start') { sendCmd(orbit, buffer, 'uno'); return; }
         if (act === 'join') { sendCmd(orbit, buffer, 'rejoindre'); return; }
+        if (act === 'solo') { sendCmd(orbit, buffer, 'solo'); return; }
         if (act === 'draw') { sendCmd(orbit, buffer, 'draw'); return; }
         if (act === 'pass') { sendCmd(orbit, buffer, 'pass'); return; }
         if (act === 'play') {
