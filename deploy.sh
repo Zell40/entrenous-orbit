@@ -220,6 +220,7 @@ rsync -a --delete --backup --backup-dir="${WEBROOT}.bak" \
   --exclude="/plugins/third/orbit-bac-live/" \
   --exclude="/plugins/third/orbit-echecs/" \
   --exclude="/plugins/third/orbit-harrypotter/" \
+  --exclude="/plugins/third/orbit-uno/" \
   --exclude="/plugins/third/orbit-callerid/" \
   --exclude="/plugins/third/orbit-asl/" \
   --exclude="/plugins/third/orbit-anope/" \
@@ -331,6 +332,12 @@ HARRYPOTTER_DIR="plugins/third/orbit-harrypotter"
 mkdir -p "$WEBROOT/$HARRYPOTTER_DIR"
 cp -f "$PLUGINS_REPO/plugins/orbit-harrypotter/orbit-harrypotter.js" \
       "$WEBROOT/$HARRYPOTTER_DIR/"
+
+# Uno (Limnoria TAGMSG UI)
+UNO_DIR="plugins/third/orbit-uno"
+mkdir -p "$WEBROOT/$UNO_DIR"
+cp -f "$PLUGINS_REPO/plugins/orbit-uno/orbit-uno.js" \
+      "$WEBROOT/$UNO_DIR/"
 
 # CallerID / contrôle parental (ACCEPT + modes)
 CALLERID_DIR="plugins/third/orbit-callerid"
@@ -595,6 +602,16 @@ if ! grep -q 'orbit-harrypotter' "$WEBROOT/config.json"; then
   exit 1
 fi
 log "verified orbit-harrypotter (plugin file + config.json entry)"
+
+if [ ! -f "$WEBROOT/$UNO_DIR/orbit-uno.js" ]; then
+  log "ERROR: missing $WEBROOT/$UNO_DIR/orbit-uno.js after overlay"
+  exit 1
+fi
+if ! grep -q 'orbit-uno' "$WEBROOT/config.json"; then
+  log "ERROR: config.json missing orbit-uno plugin entry"
+  exit 1
+fi
+log "verified orbit-uno (plugin file + config.json entry)"
 
 if [ ! -f "$WEBROOT/$CHANSERV_DIR/orbit-chanserv.js" ]; then
   log "ERROR: missing $WEBROOT/$CHANSERV_DIR/orbit-chanserv.js after overlay"

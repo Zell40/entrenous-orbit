@@ -1,0 +1,1304 @@
+/*!
+ * orbit-uno — table Uno visuelle pour le bot Limnoria Uno (EntreNous)
+ * TAGMSG IRCv3 : +un=v1 +ev=<event>
+ * Commandes : @+un=v1;+ev=cmd;+name=<cmd> TAGMSG #Uno.chat
+ */
+(function () {
+  'use strict';
+
+  var UNO_VER = 2;
+  var UN = '+un';
+  var EV = '+ev';
+  var VIEW_FULL = 'full';
+  var VIEW_SPLIT = 'split';
+  var VIEW_CHAT = 'chat';
+  var STORAGE_VIEW = 'ounoViewMode';
+  var STORAGE_CARD = 'ounoCardSize';
+  var STORAGE_HINTS = 'ounoHints';
+  var COLORS = {
+    R: { id: 'R', name: 'Rouge', hex: '#E31C23', ink: '#fff' },
+    V: { id: 'V', name: 'Vert', hex: '#00A651', ink: '#fff' },
+    B: { id: 'B', name: 'Bleu', hex: '#0072CE', ink: '#fff' },
+    J: { id: 'J', name: 'Jaune', hex: '#FFD100', ink: '#111' }
+  };
+
+  function boot(retry) {
+    if (typeof Orbit === 'undefined' || !Orbit.plugin) {
+      if (retry < 80) setTimeout(function () { boot(retry + 1); }, 50);
+      else console.error('[orbit-uno] Orbit API unavailable after retries');
+      return;
+    }
+    if (window.__ORBIT_UNO__ === UNO_VER) return;
+    window.__ORBIT_UNO__ = UNO_VER;
+
+    var pluginOrbit = null;
+    var store = { byChannel: {}, hands: {}, rev: 0, listeners: [] };
+    var syncAt = Object.create(null);
+    var viewMode = VIEW_FULL;
+    var chatUnread = 0;
+    var chatBadgeArmed = false;
+    var modalKind = '';
+    var lastWin = null;
+
+    function subscribe(fn) {
+      store.listeners.push(fn);
+      return function () {
+        store.listeners = store.listeners.filter(function (l) { return l !== fn; });
+      };
+    }
+
+    function emit() {
+      store.rev++;
+      store.listeners.forEach(function (l) { l(); });
+    }
+
+    function pick(table) {
+      if (pluginOrbit && pluginOrbit.i18n && pluginOrbit.i18n.pick) {
+        return pluginOrbit.i18n.pick(table);
+      }
+      var lang = (document.documentElement.lang || 'fr').slice(0, 2);
+      return table[lang] || table.fr || table.en || '';
+    }
+
+    function normChan(name) {
+      var s = String(name || '').trim().toLowerCase();
+      if (s && s.charAt(0) !== '#' && s.charAt(0) !== '&') s = '#' + s;
+      return s;
+    }
+
+    function isChannelName(name) {
+      var c = String(name || '').charAt(0);
+      return c === '#' || c === '&';
+    }
+
+    function cfg(orbit) {
+      var c = (orbit.config().uno) || {};
+      var channels = c.channels;
+      if (!Array.isArray(channels) || !channels.length) channels = ['#Uno.chat'];
+      return {
+        channels: channels.map(normChan),
+        channelsAll: channels.some(function (ch) { return ch === '*'; }),
+        showWhenIdle: c.showWhenIdle !== false,
+        defaultCollapsed: !!c.defaultCollapsed,
+        botNicks: Array.isArray(c.botNicks) && c.botNicks.length
+          ? c.botNicks.map(function (n) { return String(n || '').toLowerCase(); })
+          : ['uno']
+      };
+    }
+
+    function resolveChannelName(orbit, keyOrName) {
+      if (!keyOrName) return '';
+      var st = orbit.state.get();
+      if (st && st.buffers && st.buffers[keyOrName] && st.buffers[keyOrName].name) {
+        return st.buffers[keyOrName].name;
+      }
+      return keyOrName;
+    }
+
+    function isUnoChannel(orbit, channelKey) {
+      if (!channelKey) return false;
+      var name = resolveChannelName(orbit, channelKey);
+      var n = normChan(name);
+      if (!isChannelName(n) && !isChannelName(name)) return false;
+      if (/uno/i.test(n)) return true;
+      var c = cfg(orbit);
+      if (c.channelsAll) return true;
+      return c.channels.indexOf(n) >= 0;
+    }
+
+    function isBouncerSession(orbit) {
+      try {
+        if (orbit.state.viaBouncer) return !!orbit.state.viaBouncer();
+        return !!(orbit.state.get() || {}).viaBouncer;
+      } catch (e) { return false; }
+    }
+
+    function myNick(orbit) {
+      return String((orbit && orbit.state && orbit.state.nick && orbit.state.nick()) || '');
+    }
+
+    function myNickKey(orbit) {
+      return myNick(orbit).toLowerCase();
+    }
+
+    function isServiceNick(nick) {
+      var n = String(nick || '').toLowerCase().replace(/^[@+%~&]/, '');
+      if (!n) return false;
+      var bots = (pluginOrbit && cfg(pluginOrbit).botNicks) || [];
+      if (bots.indexOf(n) >= 0) return true;
+      if (n.length > 4 && n.slice(-4) === 'serv') return true;
+      return n === 'botserv' || n === 'chanserv' || n === 'nickserv' || n === 'global';
+    }
+
+    function escHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+      });
+    }
+
+    function iconSvg(name) {
+      if (name === 'chat') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg>';
+      }
+      if (name === 'game') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>';
+      }
+      if (name === 'split') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>';
+      }
+      if (name === 'full') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+      }
+      if (name === 'gear') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+      }
+      if (name === 'rules') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>';
+      }
+      return '';
+    }
+
+    function normalizeViewMode(mode) {
+      var m = String(mode || '').toLowerCase();
+      if (m === VIEW_FULL || m === VIEW_SPLIT || m === VIEW_CHAT) return m;
+      return VIEW_FULL;
+    }
+
+    function getViewMode(orbit) {
+      try {
+        if (orbit) {
+          var stored = orbit.storage.get(STORAGE_VIEW, '');
+          if (stored) return normalizeViewMode(stored);
+          if (cfg(orbit).defaultCollapsed) return VIEW_CHAT;
+        }
+      } catch (e) { /* ignore */ }
+      return normalizeViewMode(viewMode);
+    }
+
+    function cardSize(orbit) {
+      try {
+        var s = orbit && orbit.storage.get(STORAGE_CARD, 'normal');
+        return s === 'large' ? 'large' : 'normal';
+      } catch (e) { return 'normal'; }
+    }
+
+    function hintsOn(orbit) {
+      try { return orbit.storage.get(STORAGE_HINTS, '1') !== '0'; } catch (e) { return true; }
+    }
+
+    function isNarrowScreen() {
+      return window.matchMedia('(max-width:880px)').matches;
+    }
+
+    function chromeBottom() {
+      var vv = window.visualViewport;
+      var vh = (vv && vv.height) || window.innerHeight || 0;
+      var extra = 0;
+      function consider(el) {
+        if (!el || (el.closest && el.closest('#ouno-dom-panel'))) return;
+        var st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
+        var r = el.getBoundingClientRect();
+        if (r.height >= 36 && r.height <= 88 && r.width > vh * 0.4 && r.top > vh * 0.62 && r.bottom >= vh - 12) {
+          extra = Math.max(extra, Math.ceil(vh - r.top));
+        }
+      }
+      var nodes = document.querySelectorAll(
+        'nav, footer, [role="navigation"], [role="tablist"], [class*="tabbar"], [class*="tab-bar"], [class*="bottombar"], [class*="bottom-bar"], [class*="dock"]'
+      );
+      for (var i = 0; i < nodes.length; i++) consider(nodes[i]);
+      return Math.min(extra, 88);
+    }
+
+    function clearPanelBox(root, main) {
+      if (root) {
+        ['height', 'max-height', 'width', 'top', 'left', 'right', 'bottom', 'position', 'z-index', 'margin'].forEach(function (p) {
+          root.style.removeProperty(p);
+        });
+      }
+      if (main) {
+        ['height', 'max-height', 'width', 'max-width', 'margin', 'padding', 'padding-left', 'padding-right'].forEach(function (p) {
+          main.style.removeProperty(p);
+        });
+      }
+    }
+
+    function fitPanelToViewport() {
+      var root = document.getElementById('ouno-dom-panel');
+      var main = document.querySelector('.main');
+      if (!root) return;
+      var full = document.body.classList.contains('ouno-full');
+      var split = document.body.classList.contains('ouno-split');
+      if (!full && !split) {
+        clearPanelBox(root, main);
+        return;
+      }
+      var topbar = null;
+      if (main) {
+        for (var ti = 0; ti < main.children.length; ti++) {
+          if (main.children[ti].classList && main.children[ti].classList.contains('topbar')) {
+            topbar = main.children[ti];
+            break;
+          }
+        }
+      }
+      if (!topbar) topbar = document.querySelector('.topbar');
+      var vv = window.visualViewport;
+      var vh = Math.round((vv && vv.height) || window.innerHeight || 0);
+      var top = 0;
+      if (topbar) top = Math.round(topbar.getBoundingClientRect().bottom);
+      else top = Math.round(root.getBoundingClientRect().top);
+      if (vv) top -= Math.round(vv.offsetTop || 0);
+      top = Math.max(0, top);
+      var bottom = chromeBottom();
+      var h = Math.floor(vh - top - bottom);
+      if (split && !full && window.matchMedia('(max-width:999px)').matches) {
+        h = Math.min(h, Math.floor(vh * 0.58));
+      }
+      if (full && isNarrowScreen()) {
+        if (vv) top = Math.round(topbar ? topbar.getBoundingClientRect().bottom : top);
+        top = Math.max(0, top);
+        var kb = 0;
+        if (vv) {
+          var hidden = Math.round((window.innerHeight || 0) - vv.height - (vv.offsetTop || 0));
+          if (hidden > 140) kb = hidden;
+        }
+        if (main) {
+          main.style.setProperty('padding', '0', 'important');
+          main.style.setProperty('margin', '0', 'important');
+          main.style.setProperty('width', '100%', 'important');
+          main.style.setProperty('max-width', 'none', 'important');
+          main.style.setProperty('height', '100dvh', 'important');
+          main.style.setProperty('max-height', '100dvh', 'important');
+        }
+        root.style.setProperty('position', 'fixed', 'important');
+        root.style.setProperty('left', '0', 'important');
+        root.style.setProperty('right', '0', 'important');
+        root.style.setProperty('top', top + 'px', 'important');
+        root.style.setProperty('bottom', kb + 'px', 'important');
+        root.style.setProperty('height', 'auto', 'important');
+        root.style.setProperty('max-height', 'none', 'important');
+        root.style.setProperty('width', '100%', 'important');
+        root.style.setProperty('margin', '0', 'important');
+        root.style.setProperty('z-index', '40', 'important');
+        return;
+      }
+      root.style.removeProperty('position');
+      root.style.removeProperty('left');
+      root.style.removeProperty('right');
+      root.style.removeProperty('top');
+      root.style.removeProperty('bottom');
+      root.style.removeProperty('z-index');
+      if (full && main) {
+        main.style.setProperty('height', vh + 'px', 'important');
+        main.style.setProperty('max-height', vh + 'px', 'important');
+      }
+      if (h > 80) {
+        root.style.setProperty('height', h + 'px', 'important');
+        root.style.setProperty('max-height', h + 'px', 'important');
+        root.style.setProperty('width', '100%', 'important');
+      }
+    }
+
+    function clearShellLayout() {
+      document.body.classList.remove('ouno-full', 'ouno-split');
+      document.documentElement.classList.remove('ouno-full', 'ouno-split');
+      var root = document.getElementById('ouno-dom-panel');
+      var main = document.querySelector('.main');
+      if (root) {
+        root.style.display = 'none';
+        root.classList.remove('ouno-panel--full', 'ouno-panel--split', 'ouno-panel--chat');
+      }
+      clearPanelBox(root, main);
+    }
+
+    function applyViewMode(orbit, mode) {
+      mode = normalizeViewMode(mode);
+      viewMode = mode;
+      var on = !!(orbit && isUnoChannel(orbit, orbit.state.active()) && !isBouncerSession(orbit));
+      if (!on) {
+        clearShellLayout();
+        return;
+      }
+      var root = document.getElementById('ouno-dom-panel');
+      document.body.classList.toggle('ouno-full', mode === VIEW_FULL);
+      document.body.classList.toggle('ouno-split', mode === VIEW_SPLIT);
+      document.documentElement.classList.toggle('ouno-full', mode === VIEW_FULL);
+      document.documentElement.classList.toggle('ouno-split', mode === VIEW_SPLIT);
+      if (!root) return;
+      root.hidden = false;
+      root.classList.remove('ouno-panel--full', 'ouno-panel--split', 'ouno-panel--chat');
+      if (mode === VIEW_CHAT || mode === VIEW_SPLIT) {
+        if (chatUnread) chatUnread = 0;
+      }
+      if (mode === VIEW_CHAT) {
+        root.classList.add('ouno-panel--chat');
+        root.style.display = '';
+        fitPanelToViewport();
+        requestAnimationFrame(fitPanelToViewport);
+        return;
+      }
+      root.style.display = '';
+      root.classList.add(mode === VIEW_SPLIT ? 'ouno-panel--split' : 'ouno-panel--full');
+      fitPanelToViewport();
+      requestAnimationFrame(fitPanelToViewport);
+    }
+
+    function setViewMode(orbit, mode) {
+      mode = normalizeViewMode(mode);
+      viewMode = mode;
+      try { if (orbit) orbit.storage.set(STORAGE_VIEW, mode); } catch (e) { /* ignore */ }
+      applyViewMode(orbit, mode);
+      emit();
+    }
+
+    function isHistoryReplay(msg) {
+      var tags = (msg && msg.tags) || {};
+      if (tags.batch) return true;
+      var stamp = tags.time || tags['server-time'] || '';
+      if (!stamp) return false;
+      var ms = Date.parse(stamp);
+      return Number.isFinite(ms) && (Date.now() - ms) > 12000;
+    }
+
+    function noteIncomingChat(orbit, msg) {
+      if (!chatBadgeArmed) return;
+      if (isHistoryReplay(msg)) return;
+      if (getViewMode(orbit) !== VIEW_FULL) return;
+      var buf = (orbit.state.active && orbit.state.active()) || '';
+      if (!isUnoChannel(orbit, buf)) return;
+      var target = (msg.params && msg.params[0]) || (msg.args && msg.args[0]) || '';
+      var cmd = String(msg.command || '').toUpperCase();
+      var onGameChan = isChannelName(target) && isUnoChannel(orbit, target);
+      var personalNotice = cmd === 'NOTICE' && !isChannelName(target);
+      if (!onGameChan && !personalNotice) return;
+      var nick = String(msg.nick || '').toLowerCase();
+      if (!nick || nick === myNickKey(orbit)) return;
+      if (onGameChan && isServiceNick(nick)) return;
+      var text = String((msg.params && msg.params[1]) || (msg.args && msg.args[1]) || '');
+      if (text.charAt(0) === '\x01' && text.indexOf('ACTION ') !== 0) return;
+      chatUnread = Math.min(99, chatUnread + 1);
+      var btn = document.querySelector('#ouno-dom-panel [data-act="view-chat"]');
+      if (!btn) return;
+      btn.classList.add('ouno-head__btn--ping');
+      var badge = btn.querySelector('.ouno-head__unread');
+      var label = chatUnread > 99 ? '99+' : String(chatUnread);
+      if (badge) {
+        badge.textContent = label;
+        return;
+      }
+      badge = document.createElement('span');
+      badge.className = 'ouno-head__unread';
+      badge.textContent = label;
+      btn.appendChild(badge);
+    }
+
+    function defaultState() {
+      return {
+        phase: 'idle',
+        mode: 'idle',
+        top: '',
+        color: '',
+        turn: '',
+        order: [],
+        counts: {},
+        deck: 0,
+        drew: false,
+        picker: '',
+        pick: false,
+        paused: false,
+        played: 0,
+        n: 0,
+        left: 0,
+        deadline: 0,
+        toast: '',
+        lastEvent: '',
+        starter: '',
+        winner: '',
+        points: 0,
+        updatedAt: 0
+      };
+    }
+
+    function getChannelState(channel) {
+      return store.byChannel[normChan(channel)] || defaultState();
+    }
+
+    function setChannelState(channel, next) {
+      store.byChannel[normChan(channel)] = next;
+      emit();
+    }
+
+    function patchChannel(channel, patch) {
+      var prev = getChannelState(channel);
+      setChannelState(channel, Object.assign({}, prev, patch, { updatedAt: Date.now() }));
+    }
+
+    function getHand(channel) {
+      return store.hands[normChan(channel)] || [];
+    }
+
+    function setHand(channel, cards) {
+      store.hands[normChan(channel)] = cards;
+      emit();
+    }
+
+    function tagVal(tags, name) {
+      if (!tags) return '';
+      if (Object.prototype.hasOwnProperty.call(tags, name)) return String(tags[name] || '');
+      var alt = name.charAt(0) === '+' ? name.slice(1) : '+' + name;
+      if (Object.prototype.hasOwnProperty.call(tags, alt)) return String(tags[alt] || '');
+      return '';
+    }
+
+    function parseOrder(raw) {
+      return String(raw || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    }
+
+    function parseCounts(raw, order) {
+      var out = {};
+      var s = String(raw || '');
+      if (s.indexOf(':') >= 0) {
+        s.split(',').forEach(function (chunk) {
+          var p = String(chunk || '').split(':');
+          if (p.length < 2 || !p[0]) return;
+          out[p[0]] = Number(p[1]) || 0;
+        });
+        return out;
+      }
+      s.split(',').forEach(function (n, i) {
+        if (order && order[i]) out[order[i]] = Number(n) || 0;
+      });
+      return out;
+    }
+
+    function parseCards(raw) {
+      return String(raw || '').split(',').map(function (s) {
+        return String(s || '').trim().toUpperCase();
+      }).filter(Boolean);
+    }
+
+    function remainingOf(game) {
+      if (!game || !game.deadline) return Number(game && game.left) || 0;
+      return Math.max(0, Math.ceil((game.deadline - Date.now()) / 1000));
+    }
+
+    function applyTable(channel, tags, ev) {
+      var mode = tagVal(tags, '+mode') || getChannelState(channel).mode || 'idle';
+      var left = Number(tagVal(tags, '+left') || 0);
+      var phase = 'idle';
+      if (mode === 'join') phase = 'join';
+      else if (mode === 'play') phase = 'play';
+      else if (mode === 'cycle') phase = 'cycle';
+      else if (mode === 'idle') phase = 'idle';
+      patchChannel(channel, {
+        lastEvent: ev,
+        mode: mode,
+        phase: phase,
+        top: tagVal(tags, '+top'),
+        color: tagVal(tags, '+color'),
+        turn: tagVal(tags, '+turn'),
+        order: parseOrder(tagVal(tags, '+order')),
+        counts: parseCounts(tagVal(tags, '+counts'), parseOrder(tagVal(tags, '+order'))),
+        deck: Number(tagVal(tags, '+deck') || 0),
+        drew: tagVal(tags, '+drew') === '1',
+        picker: tagVal(tags, '+picker'),
+        pick: tagVal(tags, '+pick') === '1',
+        paused: tagVal(tags, '+paused') === '1',
+        played: Number(tagVal(tags, '+played') || 0),
+        n: Number(tagVal(tags, '+n') || 0),
+        left: left,
+        deadline: left > 0 ? Date.now() + left * 1000 : 0,
+        toast: phaseToast(phase, tagVal(tags, '+turn'), tagVal(tags, '+paused') === '1')
+      });
+    }
+
+    function phaseToast(phase, turn, paused) {
+      if (paused) return pick({ fr: 'Partie en pause', en: 'Game paused' });
+      if (phase === 'join') return pick({ fr: 'Inscriptions ouvertes', en: 'Join now' });
+      if (phase === 'cycle') return pick({ fr: 'Prochaine manche bientôt', en: 'Next round soon' });
+      if (phase === 'play' && turn) return pick({ fr: 'Tour de ', en: 'Turn: ' }) + turn;
+      return '';
+    }
+
+    function handleUnoEvent(channel, tags) {
+      if (tagVal(tags, UN) !== 'v1') return;
+      var ev = tagVal(tags, EV);
+      switch (ev) {
+        case 'game_start':
+          patchChannel(channel, Object.assign(defaultState(), {
+            phase: 'join',
+            mode: 'join',
+            starter: tagVal(tags, '+starter'),
+            lastEvent: ev,
+            toast: pick({ fr: 'Session lancée', en: 'Session started' })
+          }));
+          break;
+        case 'join_open':
+        case 'table':
+        case 'state_sync':
+          applyTable(channel, tags, ev);
+          break;
+        case 'game_begin':
+          patchChannel(channel, {
+            lastEvent: ev,
+            phase: 'play',
+            mode: 'play',
+            top: tagVal(tags, '+top') || getChannelState(channel).top,
+            n: Number(tagVal(tags, '+players') || getChannelState(channel).n),
+            toast: pick({ fr: 'La manche commence', en: 'Round started' })
+          });
+          break;
+        case 'join':
+          patchChannel(channel, {
+            lastEvent: ev,
+            n: Number(tagVal(tags, '+n') || getChannelState(channel).n),
+            toast: (tagVal(tags, '+nick') || '') + pick({ fr: ' a rejoint', en: ' joined' })
+          });
+          break;
+        case 'uno':
+          patchChannel(channel, {
+            lastEvent: ev,
+            toast: 'Uno ! ' + (tagVal(tags, '+nick') || '')
+          });
+          flashUno(tagVal(tags, '+nick'));
+          break;
+        case 'win':
+          lastWin = {
+            nick: tagVal(tags, '+nick'),
+            points: tagVal(tags, '+points')
+          };
+          patchChannel(channel, {
+            lastEvent: ev,
+            winner: lastWin.nick,
+            points: Number(lastWin.points) || 0,
+            toast: (lastWin.nick || '') + pick({ fr: ' gagne ', en: ' wins ' }) + (lastWin.points || '0') + ' pts'
+          });
+          break;
+        case 'game_end':
+          setHand(channel, []);
+          setChannelState(channel, Object.assign(defaultState(), {
+            lastEvent: ev,
+            toast: pick({ fr: 'Session arrêtée', en: 'Session stopped' })
+          }));
+          break;
+        case 'cmd_err':
+          patchChannel(channel, {
+            lastEvent: ev,
+            toast: pick({ fr: 'Commande inconnue', en: 'Unknown command' })
+          });
+          break;
+        default:
+          break;
+      }
+    }
+
+    function handlePrivateHand(tags) {
+      if (tagVal(tags, UN) !== 'v1') return;
+      if (tagVal(tags, EV) !== 'hand') return;
+      var chan = tagVal(tags, '+chan');
+      if (!chan) return;
+      setHand(chan, parseCards(tagVal(tags, '+cards')));
+    }
+
+    function cardParts(card) {
+      card = String(card || '').toUpperCase();
+      return { c: card.charAt(0), v: card.charAt(1), raw: card };
+    }
+
+    function cardLabel(card) {
+      var p = cardParts(card);
+      if (p.raw === 'C4') return '+4';
+      if (p.c === 'C') return '★';
+      if (p.v === 'S') return '⊘';
+      if (p.v === 'I') return '⇄';
+      if (p.v === 'P') return '+2';
+      return p.v || '?';
+    }
+
+    function cardTitle(card) {
+      var p = cardParts(card);
+      if (p.raw === 'C4') return '+4';
+      if (p.c === 'C') return pick({ fr: 'Joker couleur', en: 'Wild' });
+      var col = COLORS[p.c] ? COLORS[p.c].name : p.c;
+      if (p.v === 'S') return col + ' Saute';
+      if (p.v === 'I') return col + ' Inverse';
+      if (p.v === 'P') return col + ' +2';
+      return col + ' ' + p.v;
+    }
+
+    function isWild(card) {
+      return cardParts(card).c === 'C';
+    }
+
+    function handHasColor(hand, color) {
+      if (!color) return false;
+      return (hand || []).some(function (card) { return cardParts(card).c === color; });
+    }
+
+    function canPlay(card, game, hand) {
+      if (!card || !game) return false;
+      var p = cardParts(card);
+      var top = cardParts(game.top);
+      var color = game.color || (COLORS[top.c] ? top.c : '');
+      if (p.raw === 'C4') return !handHasColor(hand, color);
+      if (p.c === 'C') return true;
+      if (p.v === 'S' || p.v === 'I') return p.c === color || p.v === top.v;
+      if (p.v === 'P') return p.c === color || top.v === 'P';
+      if (p.c === color) return true;
+      if (top.v && p.v === top.v && top.c !== 'C') return true;
+      return false;
+    }
+
+    function cardHtml(card, opts) {
+      opts = opts || {};
+      var p = cardParts(card);
+      var wild = p.c === 'C';
+      var cls = 'ouno-card' +
+        (opts.back ? ' ouno-card--back' : '') +
+        (wild && !opts.back ? ' ouno-card--wild' : '') +
+        (!wild && !opts.back && COLORS[p.c] ? ' ouno-card--' + p.c : '') +
+        (opts.playable ? ' ouno-card--play' : '') +
+        (opts.dim ? ' ouno-card--dim' : '') +
+        (opts.mini ? ' ouno-card--mini' : '') +
+        (opts.hero ? ' ouno-card--hero' : '');
+      var label = opts.back ? '' : cardLabel(card);
+      var colorStripe = (!opts.back && wild && opts.chosen && COLORS[opts.chosen])
+        ? '<i class="ouno-card__chosen ouno-card__chosen--' + opts.chosen + '"></i>'
+        : '';
+      var oval = wild
+        ? ('<span class="ouno-card__oval ouno-card__oval--wild">' +
+          '<i class="ouno-q ouno-q--R"></i><i class="ouno-q ouno-q--B"></i>' +
+          '<i class="ouno-q ouno-q--J"></i><i class="ouno-q ouno-q--V"></i>' +
+          (p.raw === 'C4' ? '<b>+4</b>' : '') +
+          '</span>')
+        : ('<span class="ouno-card__oval"><b>' + escHtml(label) + '</b></span>');
+      var inner = opts.back
+        ? '<span class="ouno-card__logo">UNO</span>'
+        : ('<span class="ouno-card__corner">' + escHtml(label) + '</span>' +
+          oval +
+          '<span class="ouno-card__corner ouno-card__corner--br">' + escHtml(label) + '</span>' +
+          colorStripe);
+      var attrs = '';
+      if (opts.act) attrs += ' data-act="' + escHtml(opts.act) + '"';
+      if (opts.card) attrs += ' data-card="' + escHtml(opts.card) + '"';
+      var tag = opts.act ? 'button' : 'div';
+      var type = opts.act ? ' type="button"' : '';
+      return '<' + tag + type + ' class="' + cls + '"' + attrs +
+        ' title="' + escHtml(opts.back ? pick({ fr: 'Pioche', en: 'Draw pile' }) : cardTitle(card)) +
+        '" aria-label="' + escHtml(opts.back ? pick({ fr: 'Piocher', en: 'Draw' }) : cardTitle(card)) + '">' +
+        inner + '</' + tag + '>';
+    }
+
+    function backsHtml(n, mini) {
+      var max = Math.min(Number(n) || 0, mini ? 8 : 10);
+      var html = '';
+      var i;
+      for (i = 0; i < max; i++) html += cardHtml('', { back: true, mini: true });
+      if ((Number(n) || 0) > max) html += '<span class="ouno-more">+' + ((Number(n) || 0) - max) + '</span>';
+      return html || '<span class="ouno-more">0</span>';
+    }
+
+    function flashUno(nick) {
+      var layer = document.getElementById('ouno-fx');
+      if (!layer) {
+        layer = document.createElement('div');
+        layer.id = 'ouno-fx';
+        layer.className = 'ouno-fx';
+        document.body.appendChild(layer);
+      }
+      layer.innerHTML = '<div class="ouno-fx__card">UNO<small>' + escHtml(nick || '') + '</small></div>';
+      layer.hidden = false;
+      clearTimeout(flashUno._t);
+      flashUno._t = setTimeout(function () {
+        layer.hidden = true;
+        layer.innerHTML = '';
+      }, 1600);
+    }
+
+    function escapeIrcTag(val) {
+      return String(val || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/;/g, '\\:')
+        .replace(/ /g, '\\s');
+    }
+
+    function sendIrc(orbit, line) {
+      try {
+        if (orbit && orbit.irc && orbit.irc.msg) orbit.irc.msg(orbit.state.active(), line);
+        else if (orbit && orbit.irc && orbit.irc.send) orbit.irc.send('PRIVMSG ' + orbit.state.active() + ' :' + line);
+      } catch (e) { /* ignore */ }
+    }
+
+    function sendCmd(orbit, buffer, name, arg) {
+      if (!orbit || !buffer || !name) return;
+      var target = resolveChannelName(orbit, buffer) || buffer;
+      var tags = '+un=v1;+ev=cmd;+name=' + escapeIrcTag(name);
+      if (arg != null && String(arg) !== '') tags += ';+arg=' + escapeIrcTag(arg);
+      try {
+        if (orbit.irc && orbit.irc.send) {
+          orbit.irc.send('@' + tags + ' TAGMSG ' + target);
+          return;
+        }
+      } catch (e) { /* ignore */ }
+      var fallback = {
+        uno: '!uno',
+        rejoindre: 'rejoindre',
+        play: 'j ' + (arg || ''),
+        draw: 'pi',
+        pass: 'pa',
+        color: 'co ' + (arg || ''),
+        abandon: '!abandon' + (arg ? ' ' + arg : ''),
+        pause: '!pause',
+        stop: '!stop',
+        sync: ''
+      };
+      if (fallback[name]) sendIrc(orbit, fallback[name]);
+    }
+
+    function requestSync(orbit, buffer) {
+      var key = normChan(resolveChannelName(orbit, buffer) || buffer);
+      var now = Date.now();
+      if (syncAt[key] && now - syncAt[key] < 2500) return;
+      syncAt[key] = now;
+      sendCmd(orbit, buffer, 'sync');
+    }
+
+    function phaseBadge(game) {
+      if (game.paused) return pick({ fr: 'Pause', en: 'Paused' });
+      if (game.phase === 'join') return pick({ fr: 'Inscription', en: 'Join' });
+      if (game.phase === 'play') return pick({ fr: 'Manche', en: 'Round' });
+      if (game.phase === 'cycle') return pick({ fr: 'Pause manche', en: 'Break' });
+      return pick({ fr: 'En attente', en: 'Idle' });
+    }
+
+    function viewBtns(mode) {
+      var layoutAct = mode === VIEW_SPLIT ? 'view-full' : 'view-split';
+      var layoutIcon = mode === VIEW_SPLIT ? 'full' : 'split';
+      var layoutTitle = mode === VIEW_SPLIT
+        ? pick({ fr: 'Jeu en plein écran', en: 'Fullscreen game' })
+        : pick({ fr: 'Jeu + tchat', en: 'Game + chat' });
+      var paneAct = mode === VIEW_CHAT ? 'view-full' : 'view-chat';
+      var paneIcon = mode === VIEW_CHAT ? 'game' : 'chat';
+      var paneTitle = mode === VIEW_CHAT
+        ? pick({ fr: 'Afficher le jeu', en: 'Show game' })
+        : pick({ fr: 'Afficher le tchat', en: 'Show chat' });
+      return '<div class="ouno-head__actions">' +
+        '<button type="button" class="ouno-head__btn" data-act="help" title="' +
+          escHtml(pick({ fr: 'Aide', en: 'Help' })) + '">?</button>' +
+        '<button type="button" class="ouno-head__btn" data-act="rules" title="' +
+          escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '">' + iconSvg('rules') + '</button>' +
+        '<button type="button" class="ouno-head__btn" data-act="settings" title="' +
+          escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '">' + iconSvg('gear') + '</button>' +
+        '<button type="button" class="ouno-head__btn' + (mode === VIEW_SPLIT ? ' ouno-head__btn--on' : '') +
+          '" data-act="' + layoutAct + '" title="' + escHtml(layoutTitle) + '">' + iconSvg(layoutIcon) + '</button>' +
+        '<button type="button" class="ouno-head__btn' + (mode === VIEW_CHAT ? ' ouno-head__btn--on' : '') +
+          (mode !== VIEW_CHAT && chatUnread ? ' ouno-head__btn--ping' : '') +
+          '" data-act="' + paneAct + '" title="' + escHtml(paneTitle) + '">' + iconSvg(paneIcon) +
+          (mode !== VIEW_CHAT && chatUnread ? '<span class="ouno-head__unread">' +
+            (chatUnread > 99 ? '99+' : String(chatUnread)) + '</span>' : '') +
+          '</button>' +
+        '</div>';
+    }
+
+    function opponentsHtml(game, me) {
+      var order = game.order && game.order.length ? game.order : Object.keys(game.counts || {});
+      var others = order.filter(function (n) { return String(n).toLowerCase() !== String(me || '').toLowerCase(); });
+      if (!others.length) {
+        return '<div class="ouno-opp ouno-opp--empty">' +
+          escHtml(pick({ fr: 'En attente d’adversaires', en: 'Waiting for opponents' })) + '</div>';
+      }
+      return others.map(function (nick) {
+        var n = (game.counts && game.counts[nick]) || 0;
+        var active = String(game.turn || '').toLowerCase() === String(nick).toLowerCase();
+        var uno = n === 1;
+        return '<div class="ouno-opp' + (active ? ' ouno-opp--turn' : '') + (uno ? ' ouno-opp--uno' : '') + '">' +
+          '<div class="ouno-opp__name">' + escHtml(nick) +
+            (uno ? ' <b>UNO</b>' : '') +
+            '<span>' + n + '</span></div>' +
+          '<div class="ouno-opp__cards">' + backsHtml(n, true) + '</div></div>';
+      }).join('');
+    }
+
+    function colorName(code) {
+      return COLORS[code] ? COLORS[code].name : '';
+    }
+
+    function modalHtml(orbit) {
+      if (!modalKind) return '';
+      var body = '';
+      if (modalKind === 'help') {
+        body = '<h3>' + escHtml(pick({ fr: 'Aide Uno', en: 'Uno help' })) + '</h3>' +
+          '<ul class="ouno-modal__list">' +
+          '<li><b>Lancer</b> — bouton ou <code>!uno</code></li>' +
+          '<li><b>Rejoindre</b> — pendant le délai d’inscription</li>' +
+          '<li><b>Jouer</b> — clique une carte de ta main, ou <code>j R5</code></li>' +
+          '<li><b>Piocher / Passer</b> — pile de pioche, puis Passer si besoin</li>' +
+          '<li><b>Couleur</b> — après un joker, choisis Rouge / Vert / Bleu / Jaune</li>' +
+          '<li><code>!abandon</code> pour quitter · ops : <code>!pause</code> <code>!stop</code></li>' +
+          '</ul>';
+      } else if (modalKind === 'rules') {
+        body = '<h3>' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</h3>' +
+          '<ul class="ouno-modal__list">' +
+          '<li>Pose une carte de la même couleur ou de la même valeur.</li>' +
+          '<li>Saute, Inverse, +2, joker et +4 ont leurs effets habituels.</li>' +
+          '<li>Un +2 se pose aussi sur un autre +2, même d’une autre couleur.</li>' +
+          '<li>Le +4 est interdit si tu as encore la couleur en cours.</li>' +
+          '<li>Tu peux piocher une carte, puis la jouer ou passer.</li>' +
+          '<li>Le premier à n’avoir plus de cartes gagne la manche.</li>' +
+          '</ul>';
+      } else if (modalKind === 'settings') {
+        var size = cardSize(orbit);
+        var hints = hintsOn(orbit);
+        body = '<h3>' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</h3>' +
+          '<div class="ouno-set">' +
+          '<div class="ouno-set__row"><span>' + escHtml(pick({ fr: 'Taille des cartes', en: 'Card size' })) + '</span>' +
+          '<div class="ouno-set__opts">' +
+          '<button type="button" class="ouno-btn ghost' + (size === 'normal' ? ' ouno-btn--on' : '') + '" data-act="card-normal">Normal</button>' +
+          '<button type="button" class="ouno-btn ghost' + (size === 'large' ? ' ouno-btn--on' : '') + '" data-act="card-large">Grandes</button>' +
+          '</div></div>' +
+          '<div class="ouno-set__row"><span>' + escHtml(pick({ fr: 'Surligner les cartes jouables', en: 'Highlight playable cards' })) + '</span>' +
+          '<button type="button" class="ouno-btn ghost' + (hints ? ' ouno-btn--on' : '') + '" data-act="toggle-hints">' +
+          (hints ? 'Oui' : 'Non') + '</button></div>' +
+          '</div>';
+      }
+      return '<div class="ouno-modal" data-act="modal-close">' +
+        '<div class="ouno-modal__box" data-stop="1">' + body +
+        '<button type="button" class="ouno-btn" data-act="modal-close">' +
+        escHtml(pick({ fr: 'Fermer', en: 'Close' })) + '</button></div></div>';
+    }
+
+    function stageHtml(orbit, game, hand) {
+      var me = myNick(orbit);
+      var meKey = me.toLowerCase();
+      var inGame = (game.order || []).some(function (n) { return String(n).toLowerCase() === meKey; });
+      var myTurn = game.phase === 'play' && String(game.turn || '').toLowerCase() === meKey && !game.paused;
+      var picking = game.pick && String(game.picker || '').toLowerCase() === meKey;
+      var hints = hintsOn(orbit);
+      var left = remainingOf(game);
+
+      if (game.phase === 'idle') {
+        return '<div class="ouno-idle">' +
+          '<div class="ouno-idle__logo">UNO</div>' +
+          '<p>' + escHtml(pick({
+            fr: 'Lance une session, puis rejoins la table. Tes cartes, la pioche et la pose s’affichent ici.',
+            en: 'Start a session, then join. Your hand, draw pile and discard appear here.'
+          })) + '</p>' +
+          '<div class="ouno-row">' +
+          '<button type="button" class="ouno-btn" data-act="start">' +
+            escHtml(pick({ fr: 'Lancer une session', en: 'Start session' })) + '</button>' +
+          '</div></div>';
+      }
+
+      if (game.phase === 'join' || game.phase === 'cycle') {
+        var names = (game.order || []).map(function (n) {
+          return '<span class="ouno-chip">' + escHtml(n) + '</span>';
+        }).join('');
+        return '<div class="ouno-idle">' +
+          '<div class="ouno-idle__logo">UNO</div>' +
+          '<p>' + escHtml(game.phase === 'join'
+            ? pick({ fr: 'Inscriptions ouvertes', en: 'Join window open' })
+            : pick({ fr: 'Prochaine manche', en: 'Next round' })) +
+            (left ? ' · <b>' + left + 's</b>' : '') + '</p>' +
+          '<div class="ouno-chips">' + (names || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
+          (game.phase === 'join'
+            ? '<button type="button" class="ouno-btn" data-act="join">' +
+              escHtml(inGame
+                ? pick({ fr: 'Tu es inscrit', en: 'You are in' })
+                : pick({ fr: 'Rejoindre la partie', en: 'Join game' })) +
+              '</button>'
+            : '') +
+          '</div>';
+      }
+
+      var playableDraw = myTurn && !game.pick && !game.drew;
+      var canPass = myTurn && game.drew && !game.pick;
+      var handHtml = (hand || []).map(function (card, idx) {
+        var ok = hints && myTurn && !game.pick && canPlay(card, game, hand);
+        return cardHtml(card, {
+          act: myTurn && !game.pick ? 'play' : '',
+          card: card,
+          playable: ok,
+          dim: hints && myTurn && !game.pick && !ok
+        }).replace('class="ouno-card', 'style="--i:' + idx + '" class="ouno-card');
+      }).join('');
+
+      var colorBadge = game.color && COLORS[game.color]
+        ? '<span class="ouno-color ouno-color--' + game.color + '">' + escHtml(colorName(game.color)) + '</span>'
+        : '';
+
+      var picker = picking
+        ? '<div class="ouno-pick"><p>' + escHtml(pick({ fr: 'Choisis une couleur', en: 'Pick a color' })) + '</p>' +
+          '<div class="ouno-pick__row">' +
+          ['R', 'V', 'B', 'J'].map(function (c) {
+            return '<button type="button" class="ouno-pick__btn ouno-pick__btn--' + c + '" data-act="color" data-color="' +
+              c + '">' + escHtml(COLORS[c].name) + '</button>';
+          }).join('') +
+          '</div></div>'
+        : '';
+
+      var status = game.paused
+        ? pick({ fr: 'Pause', en: 'Paused' })
+        : (picking
+          ? pick({ fr: 'À toi de choisir la couleur', en: 'Pick a color' })
+          : (myTurn
+            ? (game.drew
+              ? pick({ fr: 'Joue la carte piochée ou passe', en: 'Play the drawn card or pass' })
+              : pick({ fr: 'À toi de jouer', en: 'Your turn' }))
+            : ((game.turn ? pick({ fr: 'Tour de ', en: 'Turn: ' }) + game.turn : ''))));
+
+      return '<div class="ouno-table">' +
+        '<div class="ouno-opps">' + opponentsHtml(game, me) + '</div>' +
+        '<div class="ouno-felt">' +
+          '<div class="ouno-piles">' +
+            '<div class="ouno-pile">' +
+              '<div class="ouno-pile__label">' + escHtml(pick({ fr: 'Pioche', en: 'Draw' })) +
+                ' · ' + (game.deck || 0) + '</div>' +
+              cardHtml('', { back: true, hero: true, act: playableDraw ? 'draw' : '', dim: !playableDraw }) +
+            '</div>' +
+            '<div class="ouno-pile">' +
+              '<div class="ouno-pile__label">' + escHtml(pick({ fr: 'Pose', en: 'Discard' })) + '</div>' +
+              (game.top
+                ? cardHtml(game.top.length === 1 ? game.top : game.top, {
+                    hero: true,
+                    chosen: game.color
+                  })
+                : '<div class="ouno-card ouno-card--hero ouno-card--empty"></div>') +
+            '</div>' +
+          '</div>' +
+          '<div class="ouno-status">' + colorBadge +
+            '<span>' + escHtml(status) + '</span>' +
+            (canPass ? '<button type="button" class="ouno-btn" data-act="pass">' +
+              escHtml(pick({ fr: 'Passer', en: 'Pass' })) + '</button>' : '') +
+          '</div>' +
+          picker +
+        '</div>' +
+        '<div class="ouno-handwrap">' +
+          '<div class="ouno-hand__label">' +
+            escHtml(inGame
+              ? pick({ fr: 'Ta main', en: 'Your hand' })
+              : pick({ fr: 'Tu n’es pas dans cette manche', en: 'You are not in this round' })) +
+            (hand.length ? ' · ' + hand.length : '') +
+          '</div>' +
+          '<div class="ouno-hand">' + (handHtml || '<span class="ouno-more">—</span>') + '</div>' +
+        '</div>' +
+        (game.winner && game.phase !== 'play'
+          ? '<div class="ouno-win">' + escHtml(game.winner) + ' · ' + (game.points || 0) + ' pts</div>'
+          : '') +
+        '</div>';
+    }
+
+    function injectStyles() {
+      var el = document.getElementById('orbit-uno-css');
+      if (!el) {
+        el = document.createElement('style');
+        el.id = 'orbit-uno-css';
+        document.head.appendChild(el);
+      }
+      el.textContent = [
+        '.ouno-panel{position:relative;flex:0 0 auto;width:100%;z-index:20;border-bottom:1px solid color-mix(in srgb,#ef4444 28%,var(--border,#333));background:#0b3d2e;color:#f8fafc;font-size:13px;font-family:var(--font,system-ui,sans-serif);display:flex;flex-direction:column;min-height:0;overflow:hidden;box-sizing:border-box}',
+        '.ouno-panel[hidden]{display:none!important}',
+        '.ouno-panel--full,.ouno-panel--split{flex:1 1 auto;min-height:0;max-height:100%;border-bottom:0}',
+        '.ouno-panel--chat{flex:0 0 auto;min-height:0;height:auto!important;max-height:none!important}',
+        '.ouno-panel--chat .ouno-stage{display:none!important}',
+        'html.ouno-full,html.ouno-full body,body.ouno-full{overflow:hidden;width:100%;max-width:100%;margin:0;padding:0;height:100%;min-height:100svh;min-height:100dvh}',
+        'body.ouno-full .main{display:flex!important;flex-direction:column;overflow:hidden;min-height:0;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;height:100svh!important;height:100dvh!important;max-height:100svh!important;max-height:100dvh!important}',
+        'html.ouno-full .chan-hero,html.ouno-full .messages,html.ouno-full .composer,html.ouno-full .main__room-bg,html.ouno-full .empty,body.ouno-full .chan-hero,body.ouno-full .messages,body.ouno-full .composer,body.ouno-full .main__room-bg,body.ouno-full .empty,body.ouno-full .composer textarea,body.ouno-full form.composer{display:none!important;height:0!important;min-height:0!important;max-height:0!important;overflow:hidden!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important;margin:0!important;padding:0!important;border:0!important;flex:none!important;resize:none!important}',
+        'body.ouno-full #ouno-dom-panel{flex:1 1 0;min-height:0;width:100%;max-width:none;margin:0;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box}',
+        'body.ouno-full .modal,body.ouno-split .modal{z-index:400}',
+        '@media(max-width:880px){body.ouno-full .app,body.ouno-full #app,body.ouno-full .shell,body.ouno-full .layout{width:100%!important;max-width:none!important;margin:0!important;padding:0!important;height:100%!important;min-height:100svh!important}body.ouno-full .topbar{z-index:60!important;position:relative}body.ouno-full .sidebar,body.ouno-full .side,body.ouno-full .rail,body.ouno-full aside.sidebar,body.ouno-full .members,body.ouno-full .memberlist,body.ouno-split .sidebar,body.ouno-split .side,body.ouno-split .rail,body.ouno-split aside.sidebar,body.ouno-split .members,body.ouno-split .memberlist{z-index:90!important}body.ouno-full .nav-backdrop,body.ouno-split .nav-backdrop{z-index:80!important}}',
+        '@media(min-width:1000px){body.ouno-split .main{display:grid!important;grid-template-columns:minmax(28rem,1.25fr) minmax(14rem,.7fr);grid-template-rows:auto auto 1fr auto;align-items:stretch;overflow:hidden}body.ouno-split .topbar{grid-column:1/-1;grid-row:1}body.ouno-split .main__room-bg{grid-column:2;grid-row:2/4;height:auto!important}body.ouno-split #ouno-dom-panel{grid-column:1;grid-row:2/-1;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;border-bottom:0;border-right:1px solid rgba(239,68,68,.28)}body.ouno-split .chan-hero{grid-column:2;grid-row:2}body.ouno-split .messages{grid-column:2;grid-row:3;min-height:0}body.ouno-split .composer{grid-column:2;grid-row:4}body.ouno-split .main>:not(.topbar):not(#ouno-dom-panel):not(.main__room-bg):not(.chan-hero):not(.messages):not(.composer){grid-column:2}}',
+        '@media(max-width:999px){body.ouno-split .main{display:flex;flex-direction:column;overflow:hidden}body.ouno-split #ouno-dom-panel{flex:0 1 auto;min-height:0;max-height:min(58vh,calc(100dvh - 12rem));overflow:hidden}body.ouno-split .messages{flex:1 1 auto;min-height:8rem}}',
+        '.ouno-head{position:relative;display:flex;align-items:center;gap:.45rem;padding:.42rem .7rem;background:#E31C23;color:#fff;flex:0 0 auto;z-index:30}',
+        '.ouno-head__logo{width:28px;height:28px;border-radius:8px;background:#FFD100;color:#111;font-weight:900;display:inline-flex;align-items:center;justify-content:center;letter-spacing:-.04em;font-size:.72rem;box-shadow:0 0 0 2px #111}',
+        '.ouno-head__title{font-weight:800;font-size:.92rem;letter-spacing:.08em}',
+        '.ouno-head__badge{font-size:.68rem;font-weight:800;padding:.16rem .6rem;border-radius:999px;background:rgba(255,255,255,.16)}',
+        '.ouno-head__actions{margin-left:auto;display:flex;gap:.28rem}',
+        '.ouno-head__btn{position:relative;border:0;background:rgba(255,255,255,.16);color:#fff;min-width:36px;min-height:34px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;font-weight:800}',
+        '.ouno-head__unread{position:absolute;top:-5px;right:-5px;min-width:1.15rem;height:1.15rem;padding:0 .22rem;border-radius:999px;background:#dc2626;color:#fff;font-size:.62rem;font-weight:800;line-height:1.15rem;text-align:center}',
+        '.ouno-head__btn--ping{box-shadow:0 0 0 2px rgba(250,204,21,.8)}',
+        '.ouno-head__btn:hover{background:rgba(255,255,255,.28)}',
+        '.ouno-head__btn--on{background:rgba(250,204,21,.38)}',
+        '.ouno-head__btn svg{width:18px;height:18px;display:block}',
+        '.ouno-toast{flex:1;min-width:0;opacity:.92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.ouno-clock{font-variant-numeric:tabular-nums;background:#052e16;border:1px solid #facc15;border-radius:999px;padding:.15rem .55rem;color:#fde68a;flex:0 0 auto}',
+        '.ouno-stage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}',
+        '.ouno-panel--large .ouno-card{--cw:78px;--ch:116px}',
+        '.ouno-card{--cw:64px;--ch:96px;position:relative;width:var(--cw);height:var(--ch);border-radius:11px;border:3px solid #fff;box-shadow:0 5px 12px rgba(0,0,0,.32);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:default;flex:0 0 auto;background:#111;color:#fff;overflow:hidden}',
+        'button.ouno-card{cursor:pointer}',
+        '.ouno-card--mini{--cw:28px;--ch:42px;border-width:2px;border-radius:6px;box-shadow:0 2px 6px rgba(0,0,0,.25)}',
+        '.ouno-card--hero{--cw:86px;--ch:128px}',
+        '.ouno-panel--large .ouno-card--hero{--cw:104px;--ch:154px}',
+        '.ouno-card--R{background:#E31C23}',
+        '.ouno-card--V{background:#00A651}',
+        '.ouno-card--B{background:#0072CE}',
+        '.ouno-card--J{background:#FFD100}',
+        '.ouno-card--wild{background:#111}',
+        '.ouno-card--back{background:#E31C23}',
+        '.ouno-card--empty{background:rgba(255,255,255,.08);border-style:dashed}',
+        '.ouno-card--play{outline:3px solid #FFD100;transform:translateY(-8px)}',
+        '.ouno-card--dim{opacity:.55;filter:saturate(.7)}',
+        '.ouno-card__oval{width:72%;height:52%;border-radius:50%;background:#fff;transform:rotate(-32deg);display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 1px rgba(0,0,0,.08)}',
+        '.ouno-card__oval--wild{position:relative;overflow:hidden;background:#fff;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:1fr 1fr;padding:2px;box-sizing:border-box}',
+        '.ouno-q{display:block}',
+        '.ouno-q--R{background:#E31C23;border-radius:50% 0 0 0}',
+        '.ouno-q--B{background:#0072CE;border-radius:0 50% 0 0}',
+        '.ouno-q--J{background:#FFD100;border-radius:0 0 0 50%}',
+        '.ouno-q--V{background:#00A651;border-radius:0 0 50% 0}',
+        '.ouno-card__oval--wild b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transform:rotate(32deg);font-size:1.05rem;color:#fff;-webkit-text-stroke:2px #111;paint-order:stroke fill}',
+        '.ouno-card__oval b,.ouno-card__corner{color:#fff;font-weight:900;-webkit-text-stroke:2.2px #111;paint-order:stroke fill;text-shadow:1px 1px 0 #111}',
+        '.ouno-card__oval b{font-size:1.45rem;transform:rotate(32deg);line-height:1}',
+        '.ouno-card--mini .ouno-card__oval,.ouno-card--mini .ouno-card__corner{display:none}',
+        '.ouno-card--hero .ouno-card__oval b{font-size:1.95rem}',
+        '.ouno-card--hero .ouno-card__oval--wild b{font-size:1.35rem}',
+        '.ouno-card__corner{position:absolute;top:4px;left:6px;font-size:.82rem}',
+        '.ouno-card__corner--br{top:auto;left:auto;right:6px;bottom:4px;transform:rotate(180deg)}',
+        '.ouno-card__logo{font-weight:900;letter-spacing:.02em;transform:rotate(-18deg);color:#FFD100;font-size:1.05em;-webkit-text-stroke:1.6px #111;paint-order:stroke fill;text-shadow:2px 2px 0 #111}',
+        '.ouno-card--hero .ouno-card__logo{font-size:1.55rem}',
+        '.ouno-card__chosen{position:absolute;left:8px;right:8px;bottom:8px;height:7px;border-radius:99px;box-shadow:0 0 0 1px #fff}',
+        '.ouno-card__chosen--R{background:#E31C23}.ouno-card__chosen--V{background:#00A651}.ouno-card__chosen--B{background:#0072CE}.ouno-card__chosen--J{background:#FFD100}',
+        '.ouno-idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem;padding:1.2rem;text-align:center}',
+        '.ouno-idle__logo{font-size:clamp(2.4rem,8vw,4.4rem);font-weight:900;letter-spacing:.12em;color:#FFD100;-webkit-text-stroke:3px #111;paint-order:stroke fill;text-shadow:4px 4px 0 #111}',
+        '.ouno-table{flex:1;min-height:0;display:flex;flex-direction:column}',
+        '.ouno-opps{display:flex;gap:.55rem;overflow-x:auto;padding:.55rem .7rem .2rem;flex:0 0 auto}',
+        '.ouno-opp{min-width:7.5rem;padding:.35rem .45rem;border-radius:12px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.08)}',
+        '.ouno-opp--turn{border-color:#facc15;box-shadow:0 0 0 1px #facc15}',
+        '.ouno-opp--uno{background:rgba(185,28,28,.35)}',
+        '.ouno-opp__name{display:flex;justify-content:space-between;gap:.4rem;font-weight:800;font-size:.75rem;margin-bottom:.25rem}',
+        '.ouno-opp__cards{display:flex;align-items:center;min-height:42px}',
+        '.ouno-opp__cards .ouno-card{margin-left:-16px}',
+        '.ouno-opp__cards .ouno-card:first-child{margin-left:0}',
+        '.ouno-felt{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7rem;padding:.4rem .7rem;background:radial-gradient(ellipse at center,rgba(255,255,255,.06),transparent 60%)}',
+        '.ouno-piles{display:flex;gap:1.4rem;align-items:flex-end}',
+        '.ouno-pile{display:flex;flex-direction:column;align-items:center;gap:.35rem}',
+        '.ouno-pile__label{font-size:.72rem;font-weight:800;letter-spacing:.04em;opacity:.85}',
+        '.ouno-status{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:center;font-weight:700}',
+        '.ouno-color{padding:.12rem .5rem;border-radius:999px;font-size:.72rem;font-weight:800}',
+        '.ouno-color--R{background:#E31C23}.ouno-color--V{background:#00A651}.ouno-color--B{background:#0072CE}.ouno-color--J{background:#FFD100;color:#111}',
+        '.ouno-handwrap{flex:0 0 auto;padding:.35rem .55rem .7rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.22))}',
+        '.ouno-hand__label{font-size:.72rem;font-weight:800;opacity:.85;margin:0 0 .25rem .2rem}',
+        '.ouno-hand{display:flex;align-items:flex-end;overflow-x:auto;padding:.55rem .2rem .2rem;min-height:110px}',
+        '.ouno-hand .ouno-card{margin-left:-22px;transition:transform .12s ease}',
+        '.ouno-hand .ouno-card:first-child{margin-left:0}',
+        '.ouno-hand .ouno-card:hover{transform:translateY(-12px);z-index:2}',
+        '.ouno-panel--large .ouno-hand{min-height:132px}',
+        '.ouno-btn{border:0;border-radius:10px;padding:.45rem .8rem;cursor:pointer;background:#facc15;color:#1c1917;font-weight:800}',
+        '.ouno-btn.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}',
+        '.ouno-btn--on{background:#facc15;color:#1c1917;border-color:#facc15}',
+        '.ouno-row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
+        '.ouno-chips{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:center}',
+        '.ouno-chip{background:rgba(255,255,255,.12);border-radius:999px;padding:.2rem .55rem;font-weight:700}',
+        '.ouno-pick{background:rgba(0,0,0,.28);border-radius:14px;padding:.6rem .75rem;text-align:center}',
+        '.ouno-pick__row{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:center}',
+        '.ouno-pick__btn{border:0;border-radius:10px;min-width:5.4rem;padding:.5rem .6rem;font-weight:800;color:#fff;cursor:pointer}',
+        '.ouno-pick__btn--R{background:#E31C23}.ouno-pick__btn--V{background:#00A651}.ouno-pick__btn--B{background:#0072CE}.ouno-pick__btn--J{background:#FFD100;color:#111}',
+        '.ouno-more{font-weight:800;opacity:.8;padding:0 .3rem}',
+        '.ouno-win{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:#111827;border:2px solid #facc15;border-radius:14px;padding:.7rem 1rem;font-weight:900}',
+        '.ouno-modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
+        '.ouno-modal__box{width:min(28rem,100%);background:#10261d;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
+        '.ouno-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
+        '.ouno-set{display:flex;flex-direction:column;gap:.55rem}',
+        '.ouno-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center}',
+        '.ouno-set__opts{display:flex;gap:.3rem}',
+        '.ouno-fx{position:fixed;inset:0;z-index:90;pointer-events:none;display:flex;align-items:center;justify-content:center}',
+        '.ouno-fx[hidden]{display:none!important}',
+        '.ouno-fx__card{background:#E31C23;color:#FFD100;font-weight:900;font-size:clamp(2.4rem,10vw,5rem);letter-spacing:.08em;padding:.4rem 1.1rem;border-radius:18px;transform:rotate(-8deg);box-shadow:0 18px 40px rgba(0,0,0,.35);text-align:center;-webkit-text-stroke:2px #111}',
+        '.ouno-fx__card small{display:block;font-size:.9rem;color:#111;letter-spacing:0}',
+        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play{transition:none;transform:none}}'
+      ].join('');
+    }
+
+    function renderDomPanel(orbit, root) {
+      var buffer = orbit.state.active();
+      var on = isUnoChannel(orbit, buffer);
+      var c = cfg(orbit);
+      var mode = getViewMode(orbit);
+      if (!on) {
+        root.hidden = true;
+        root.innerHTML = '';
+        clearShellLayout();
+        return;
+      }
+      var game = getChannelState(buffer);
+      if (game.phase === 'idle' && !c.showWhenIdle) {
+        root.hidden = true;
+        clearShellLayout();
+        return;
+      }
+      root.hidden = false;
+      root.classList.toggle('ouno-panel--large', cardSize(orbit) === 'large');
+      var left = remainingOf(game);
+      var hand = getHand(buffer);
+      root.innerHTML =
+        '<div class="ouno-head">' +
+          '<span class="ouno-head__logo">UNO</span>' +
+          '<span class="ouno-head__title">UNO</span>' +
+          '<span class="ouno-head__badge">' + escHtml(phaseBadge(game)) + '</span>' +
+          '<span class="ouno-toast">' + escHtml(game.toast || '') + '</span>' +
+          (left ? '<span class="ouno-clock">' + left + 's</span>' : '') +
+          viewBtns(mode) +
+        '</div>' +
+        '<div class="ouno-stage">' + stageHtml(orbit, game, hand) + '</div>' +
+        modalHtml(orbit);
+
+      root.onclick = function (ev) {
+        var stop = ev.target.closest('[data-stop]');
+        var closer = ev.target.closest('[data-act="modal-close"]');
+        if (closer && (!stop || closer.getAttribute('data-act') === 'modal-close')) {
+          if (ev.target === closer || closer.classList.contains('ouno-modal') || ev.target.closest('.ouno-modal__box .ouno-btn')) {
+            modalKind = '';
+            emit();
+            return;
+          }
+        }
+        if (ev.target.classList.contains('ouno-modal')) {
+          modalKind = '';
+          emit();
+          return;
+        }
+        var btn = ev.target.closest('[data-act]');
+        if (!btn) return;
+        var act = btn.getAttribute('data-act');
+        if (act === 'view-full') { setViewMode(orbit, VIEW_FULL); return; }
+        if (act === 'view-split') { setViewMode(orbit, VIEW_SPLIT); return; }
+        if (act === 'view-chat') { setViewMode(orbit, VIEW_CHAT); return; }
+        if (act === 'help') { modalKind = 'help'; emit(); return; }
+        if (act === 'rules') { modalKind = 'rules'; emit(); return; }
+        if (act === 'settings') { modalKind = 'settings'; emit(); return; }
+        if (act === 'card-normal') { try { orbit.storage.set(STORAGE_CARD, 'normal'); } catch (e) {} emit(); return; }
+        if (act === 'card-large') { try { orbit.storage.set(STORAGE_CARD, 'large'); } catch (e) {} emit(); return; }
+        if (act === 'toggle-hints') {
+          try { orbit.storage.set(STORAGE_HINTS, hintsOn(orbit) ? '0' : '1'); } catch (e) {}
+          emit();
+          return;
+        }
+        if (act === 'start') { sendCmd(orbit, buffer, 'uno'); return; }
+        if (act === 'join') { sendCmd(orbit, buffer, 'rejoindre'); return; }
+        if (act === 'draw') { sendCmd(orbit, buffer, 'draw'); return; }
+        if (act === 'pass') { sendCmd(orbit, buffer, 'pass'); return; }
+        if (act === 'play') {
+          var card = btn.getAttribute('data-card');
+          if (card) sendCmd(orbit, buffer, 'play', card);
+          return;
+        }
+        if (act === 'color') {
+          sendCmd(orbit, buffer, 'color', btn.getAttribute('data-color') || '');
+        }
+      };
+      applyViewMode(orbit, mode);
+    }
+
+    function mountDomPanel(orbit) {
+      var on = isUnoChannel(orbit, orbit.state.active());
+      var root = document.getElementById('ouno-dom-panel');
+      if (!on || isBouncerSession(orbit)) {
+        if (root) {
+          root.hidden = true;
+          root.innerHTML = '';
+        }
+        clearShellLayout();
+        return;
+      }
+      if (!root) {
+        root = document.createElement('div');
+        root.id = 'ouno-dom-panel';
+        root.className = 'ouno-panel';
+        root.setAttribute('role', 'region');
+        root.setAttribute('aria-label', 'Uno');
+      }
+      var main = document.querySelector('.main');
+      var topbar = main && main.querySelector('.topbar');
+      if (!main || !topbar) return;
+      if (root.parentNode !== main) {
+        topbar.insertAdjacentElement('afterend', root);
+      }
+      renderDomPanel(orbit, root);
+    }
+
+    Orbit.plugin('orbit-uno', function (orbit, log) {
+      pluginOrbit = orbit;
+      viewMode = getViewMode(orbit);
+      injectStyles();
+      console.info('[orbit-uno] loaded v' + UNO_VER);
+      setTimeout(function () { chatBadgeArmed = true; }, 800);
+      if (orbit.requireVisualDisplay) {
+        orbit.requireVisualDisplay({
+          label: 'Uno',
+          inChannel: function (ch) { return isUnoChannel(orbit, ch); }
+        });
+      }
+
+      function syncDom() {
+        try { mountDomPanel(orbit); } catch (e) { console.error('[orbit-uno] panel', e); }
+      }
+
+      subscribe(function () { syncDom(); });
+      window.addEventListener('resize', fitPanelToViewport);
+      window.addEventListener('orientationchange', fitPanelToViewport);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', fitPanelToViewport);
+        window.visualViewport.addEventListener('scroll', fitPanelToViewport);
+      }
+
+      orbit.on('raw', function (msg) {
+        var cmd = String(msg.command || '').toUpperCase();
+        if (cmd === 'PRIVMSG' || cmd === 'NOTICE') {
+          noteIncomingChat(orbit, msg);
+          return;
+        }
+        if (cmd !== 'TAGMSG') return;
+        var tags = msg.tags || {};
+        if (tagVal(tags, UN) !== 'v1') return;
+        var target = (msg.params && msg.params[0]) || '';
+        if (!isChannelName(target)) {
+          handlePrivateHand(tags);
+          log('orbit-uno', tagVal(tags, EV), 'private');
+          return;
+        }
+        if (!isUnoChannel(orbit, target)) return;
+        handleUnoEvent(target, tags);
+        log('orbit-uno', tagVal(tags, EV), target);
+      });
+
+      orbit.on('buffer.active', function () {
+        var buf = orbit.state.active();
+        if (isUnoChannel(orbit, buf)) requestSync(orbit, buf);
+        syncDom();
+      });
+      orbit.on('connected', syncDom);
+      orbit.on('status', syncDom);
+      setInterval(function () {
+        var root = document.getElementById('ouno-dom-panel');
+        if (!root || root.hidden) return;
+        var buf = orbit.state.active();
+        if (!buf || !isUnoChannel(orbit, buf)) return;
+        var left = remainingOf(getChannelState(buf));
+        var clock = root.querySelector('.ouno-clock');
+        if (clock) {
+          clock.textContent = left ? left + 's' : '';
+          clock.hidden = !left;
+          return;
+        }
+        if (left) syncDom();
+      }, 250);
+
+      orbit.addCommand('uno', {
+        help: pick({ fr: 'Lancer une session Uno', en: 'Start a Uno session' }),
+        run: function () {
+          var buf = orbit.state.active();
+          if (!buf || !isUnoChannel(orbit, buf)) {
+            orbit.notify('Uno', pick({ fr: 'Ouvrez #Uno.chat d\'abord.', en: 'Open #Uno.chat first.' }));
+            return;
+          }
+          sendCmd(orbit, buf, 'uno');
+        }
+      });
+
+      log('orbit-uno ready');
+    });
+  }
+
+  boot(0);
+})();
