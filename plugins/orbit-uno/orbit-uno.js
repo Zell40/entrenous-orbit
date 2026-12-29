@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 16;
+  var UNO_VER = 17;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -685,7 +685,7 @@
       return 0;
     }
 
-    function noteDraws(channel, prev, order, counts, top) {
+    function noteDraws(channel, prev, order, counts, top, color) {
       var key = normChan(channel);
       if (!playCountsReady[key] || !prev || prev.phase !== 'play') return;
       (order || []).forEach(function (nick) {
@@ -693,17 +693,33 @@
         var after = countOf({ counts: counts }, nick);
         if (after > before) {
           var n = after - before;
-          pendingDraws.push({ channel: key, nick: nick, n: n, penalty: penaltyDraw(top, n) });
+          pendingDraws.push({
+            channel: key,
+            nick: nick,
+            n: n,
+            penalty: penaltyDraw(top, n),
+            card: top,
+            chosen: color || ''
+          });
         }
       });
     }
 
-    function noteOpeningDraw(channel, top, order, counts) {
+    function noteOpeningDraw(channel, top, order, counts, color) {
       var key = normChan(channel);
       if (cardParts(top).v !== 'P' || !COLORS[cardParts(top).c]) return;
       (order || []).forEach(function (nick) {
         var after = countOf({ counts: counts }, nick);
-        if (after > 7) pendingDraws.push({ channel: key, nick: nick, n: after - 7, penalty: 2 });
+        if (after > 7) {
+          pendingDraws.push({
+            channel: key,
+            nick: nick,
+            n: after - 7,
+            penalty: 2,
+            card: top,
+            chosen: color || cardParts(top).c
+          });
+        }
       });
     }
 
@@ -719,10 +735,10 @@
       var order = parseOrder(tagVal(tags, '+order'));
       var counts = parseCounts(tagVal(tags, '+counts'), order);
       if (phase === 'play' && openingTable[normChan(channel)]) {
-        noteOpeningDraw(channel, tagVal(tags, '+top'), order, counts);
+        noteOpeningDraw(channel, tagVal(tags, '+top'), order, counts, tagVal(tags, '+color'));
         openingTable[normChan(channel)] = false;
       } else if (phase === 'play') {
-        noteDraws(channel, prev, order, counts, tagVal(tags, '+top'));
+        noteDraws(channel, prev, order, counts, tagVal(tags, '+top'), tagVal(tags, '+color'));
       }
       playCountsReady[normChan(channel)] = phase === 'play';
       patchChannel(channel, {
@@ -1036,47 +1052,50 @@
       return root.querySelector('.ouno-opps');
     }
 
-    function playDrawFx(orbit, root, nick, n, penalty) {
+    function playDrawFx(orbit, root, nick, n, penalty, played, chosen) {
       if (!root || !n) return;
       var old = root.querySelector('.ouno-drawfx');
       if (old) old.remove();
       var layer = document.createElement('div');
+      var closeup = !!(penalty && played);
       layer.className = 'ouno-drawfx' + (penalty ? ' ouno-drawfx--penalty' : '');
       layer.setAttribute('aria-live', 'polite');
-      if (penalty) {
-        var burst = document.createElement('div');
-        burst.className = 'ouno-drawfx__burst';
-        burst.textContent = '+' + penalty;
-        layer.appendChild(burst);
-      }
       var label = document.createElement('div');
       label.className = 'ouno-drawfx__label';
       label.textContent = drawLabel(orbit, nick, n, penalty);
-      layer.appendChild(label);
       var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      var pile = root.querySelector('.ouno-piles .ouno-card');
-      var target = drawTarget(root, orbit, nick);
-      if (!reduce && pile && target) {
-        var rootBox = root.getBoundingClientRect();
-        var from = pile.getBoundingClientRect();
-        var to = target.getBoundingClientRect();
-        var cards = Math.max(1, Math.min(4, n));
-        for (var i = 0; i < cards; i++) {
-          var card = document.createElement('div');
-          card.className = 'ouno-drawfx__card';
-          card.style.left = Math.round(from.left - rootBox.left + from.width / 2 - 21 + i * 6) + 'px';
-          card.style.top = Math.round(from.top - rootBox.top + i * 3) + 'px';
-          card.style.setProperty('--dx', Math.round((to.left + to.width / 2) - (from.left + from.width / 2) - i * 6) + 'px');
-          card.style.setProperty('--dy', Math.round((to.top + to.height / 2) - (from.top + from.height / 2)) + 'px');
-          card.style.animationDelay = (i * 0.08) + 's';
-          layer.appendChild(card);
+      if (closeup) {
+        var show = document.createElement('div');
+        show.className = 'ouno-drawfx__show';
+        show.innerHTML = cardHtml(played, { hero: true, chosen: chosen || '' });
+        show.appendChild(label);
+        layer.appendChild(show);
+      } else {
+        layer.appendChild(label);
+        var pile = root.querySelector('.ouno-piles .ouno-card');
+        var target = drawTarget(root, orbit, nick);
+        if (!reduce && pile && target) {
+          var rootBox = root.getBoundingClientRect();
+          var from = pile.getBoundingClientRect();
+          var to = target.getBoundingClientRect();
+          var cards = Math.max(1, Math.min(4, n));
+          for (var i = 0; i < cards; i++) {
+            var card = document.createElement('div');
+            card.className = 'ouno-drawfx__card';
+            card.style.left = Math.round(from.left - rootBox.left + from.width / 2 - 21 + i * 6) + 'px';
+            card.style.top = Math.round(from.top - rootBox.top + i * 3) + 'px';
+            card.style.setProperty('--dx', Math.round((to.left + to.width / 2) - (from.left + from.width / 2) - i * 6) + 'px');
+            card.style.setProperty('--dy', Math.round((to.top + to.height / 2) - (from.top + from.height / 2)) + 'px');
+            card.style.animationDelay = (i * 0.08) + 's';
+            layer.appendChild(card);
+          }
         }
       }
       root.appendChild(layer);
       clearTimeout(playDrawFx._t);
       playDrawFx._t = setTimeout(function () {
         if (layer.parentNode) layer.remove();
-      }, reduce ? 1100 : (penalty ? 1900 : 1200));
+      }, reduce ? 1400 : (closeup ? 2200 : 1200));
     }
 
     function flushDrawFx(orbit, root) {
@@ -1089,7 +1108,7 @@
       var total = mine.reduce(function (sum, d) {
         return String(d.nick).toLowerCase() === String(last.nick).toLowerCase() ? sum + d.n : d.n;
       }, 0);
-      playDrawFx(orbit, root, last.nick, last.n || total, last.penalty || 0);
+      playDrawFx(orbit, root, last.nick, last.n || total, last.penalty || 0, last.card || '', last.chosen || '');
     }
 
     function flashUno(nick) {
@@ -1614,7 +1633,7 @@
           turnClockHtml(game, left) +
           '<div class="ouno-status">' + colorBadge +
             '<span>' + escHtml(status) + '</span>' +
-            (canPass ? '<button type="button" class="ouno-btn" data-act="pass">' +
+            (canPass ? '<button type="button" class="ouno-btn ouno-btn--pass" data-act="pass">' +
               escHtml(pick({ fr: 'Passer', en: 'Pass' })) + '</button>' : '') +
           '</div>' +
           (game.timeoutNote
@@ -1783,6 +1802,9 @@
         '.ouno-btn{border:0;border-radius:10px;padding:.45rem .8rem;cursor:pointer;background:#facc15;color:#1c1917;font-weight:800}',
         '.ouno-btn.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}',
         '.ouno-btn--on{background:#facc15;color:#1c1917;border-color:#facc15}',
+        '.ouno-btn--pass{font-size:1.05rem;padding:.62rem 1.2rem;border-radius:999px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35);animation:ouno-pass 1.05s ease-in-out infinite}',
+        '.ouno-btn--pass:hover,.ouno-btn--pass:focus-visible{background:#fff3a3;outline:none}',
+        '@keyframes ouno-pass{0%,100%{transform:scale(1);box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35)}50%{transform:scale(1.08);box-shadow:0 0 0 10px rgba(255,209,0,.22),0 10px 22px rgba(0,0,0,.4)}}',
         '.ouno-row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
         '.ouno-chips{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:center}',
         '.ouno-chip{background:rgba(255,255,255,.12);border-radius:999px;padding:.2rem .55rem;font-weight:700}',
@@ -1813,14 +1835,19 @@
         '.ouno-drawfx{position:absolute;inset:0;z-index:45;pointer-events:none;overflow:hidden}',
         '.ouno-drawfx__label{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:#111827;color:#FFD100;border:2px solid #FFD100;border-radius:14px;padding:.45rem .8rem;font-weight:900;box-shadow:0 10px 24px rgba(0,0,0,.35);animation:ouno-drawlabel 1.1s ease}',
         '.ouno-drawfx__card{position:absolute;width:42px;height:62px;border-radius:8px;border:2px solid #fff;background:repeating-linear-gradient(135deg,#111 0 8px,#1f2937 8px 16px);box-shadow:0 6px 14px rgba(0,0,0,.35);animation:ouno-drawfly .72s ease forwards}',
-        '.ouno-drawfx--penalty .ouno-drawfx__card{animation-duration:1.05s}',
-        '.ouno-drawfx__burst{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);font-size:clamp(3.2rem,12vw,6.2rem);font-weight:900;color:#FFD100;letter-spacing:.04em;-webkit-text-stroke:3px #111;paint-order:stroke fill;text-shadow:4px 4px 0 #111;animation:ouno-penalty 1.5s ease}',
-        '.ouno-drawfx--penalty .ouno-drawfx__label{top:46%}',
+        '.ouno-drawfx--penalty{display:flex;align-items:center;justify-content:center;background:#03120c}',
+        '.ouno-drawfx__show{display:flex;flex-direction:column;align-items:center;gap:.7rem;animation:ouno-closeup 2.1s ease forwards}',
+        '.ouno-drawfx__show .ouno-card{--cw:min(38vw,168px);--ch:calc(var(--cw) * 1.48);border-width:5px;border-radius:18px;box-shadow:0 24px 48px rgba(0,0,0,.5)}',
+        '.ouno-drawfx__show .ouno-card__oval b{font-size:2.6rem}',
+        '.ouno-drawfx__show .ouno-card__corner{font-size:1.15rem;top:8px;left:10px}',
+        '.ouno-drawfx__show .ouno-card__corner--br{top:auto;left:auto;right:10px;bottom:8px}',
+        '.ouno-drawfx__show .ouno-card__chosen{left:14px;right:14px;bottom:12px;height:10px}',
+        '.ouno-drawfx--penalty .ouno-drawfx__label{position:static;transform:none;animation:none}',
         '@keyframes ouno-drawfly{0%{transform:translate(0,0) rotate(-10deg) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(14deg) scale(.72);opacity:.2}}',
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
-        '@keyframes ouno-penalty{0%{transform:translate(-50%,-50%) scale(.4) rotate(-12deg);opacity:0}22%{transform:translate(-50%,-50%) scale(1.12) rotate(-6deg);opacity:1}70%{opacity:1}100%{transform:translate(-50%,-58%) scale(.92) rotate(-6deg);opacity:0}}',
-        '@media (max-width:720px){.ouno-hand .ouno-card{--cw:70px;--ch:104px;margin-left:-16px}.ouno-hand{min-height:128px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}}',
-        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label,.ouno-drawfx__burst{transition:none;animation:none;transform:none}.ouno-drawfx__label,.ouno-drawfx__burst{transform:translate(-50%,-50%)}}'
+        '@keyframes ouno-closeup{0%{opacity:0;transform:scale(.55)}16%{opacity:1;transform:scale(1.04)}28%{transform:scale(1)}74%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.94)}}',
+        '@media (max-width:720px){.ouno-hand .ouno-card{--cw:70px;--ch:104px;margin-left:-16px}.ouno-hand{min-height:128px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
+        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label,.ouno-btn--pass,.ouno-drawfx__show{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-btn--pass{transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}}'
       ].join('');
     }
 

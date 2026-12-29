@@ -2,7 +2,7 @@
 
 Interface **Orbit** pour le bot Limnoria **Uno** sur EntreNous.
 
-Le bot envoie l’état de la table en **TAGMSG IRCv3** (`+un=v1`, `+ev=…`). La main du joueur arrive en TAGMSG **privé**. Le plugin affiche une table : adversaires autour, pioche, zone de pose, main centrée, choix de couleur. Un +2 ou un +4 déclenche l’animation des cartes piochées.
+Le bot envoie l’état de la table en **TAGMSG IRCv3** (`+un=v1`, `+ev=…`). La main du joueur arrive en TAGMSG **privé**. Le plugin affiche une table : adversaires autour, pioche, zone de pose, main centrée, choix de couleur. Un +2 ou un +4 s’affiche en gros plan au-dessus de la table, puis disparaît.
 
 Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou split, aide, règles, paramètres.
 
@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=16"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=17"
 ]
 ```
 
@@ -40,7 +40,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 Commandes Orbit : `uno`, `rejoindre`, `pret`, `attendre`, `solo`, `play`, `draw`, `pass`, `color`, `sync`.
 Après une manche, les joueurs encore là restent inscrits. Un joueur arrivé pendant la manche s’inscrit pour la suivante dès la fin.
 Si un seul humain est inscrit, le bot ajoute un joueur **IA**. Le bouton **Lancer contre l’IA** n’apparaît qu’une fois la session lancée : il démarre tout de suite, sans attendre la fin du chrono.
-Quand un joueur pioche, des cartes volent de la pioche vers sa main.
+Quand un joueur pioche, des cartes volent de la pioche vers sa main. Un +2 ou un +4 s’affiche en gros plan, puis disparaît. Le bouton **Passer** pulse pour rester visible.
 La fin de manche affiche le gagnant, les points, les records et le temps. Un refus de jeu s’affiche sur la table. Les relances sans joueur indiquent l’essai en cours, jusqu’à l’arrêt après 3 essais.
 Si le bot Uno n’est pas dans le salon, la table affiche **Bot absent** et les commandes de jeu sont bloquées jusqu’à son retour.
 
