@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=11"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=12"
 ]
 ```
 
@@ -33,7 +33,8 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 | `game_start` / `join_open` / `join` | session et inscriptions |
 | `game_begin` / `table` / `state_sync` | carte du dessus, tour, comptes, pioche |
 | `hand` (privé) | cartes du joueur (`+chan`, `+cards`) |
-| `uno` / `win` / `game_end` | temps forts, points, records, temps |
+| `uno` / `win` / `timeout` / `game_end` | temps forts, points, records, temps, absence de réponse |
+| `table` `left` | en manche, secondes restantes pour répondre |
 | `block` (privé) | refus de jeu affiché sur la table |
 
 Commandes Orbit : `uno`, `rejoindre`, `pret`, `attendre`, `solo`, `play`, `draw`, `pass`, `color`, `sync`.

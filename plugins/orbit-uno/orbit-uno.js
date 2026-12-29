@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 11;
+  var UNO_VER = 12;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -517,6 +517,7 @@
         waitMore: false,
         ready: [],
         block: '',
+        timeoutNote: '',
         endWhy: '',
         updatedAt: 0
       };
@@ -592,13 +593,62 @@
         '<span class="ouno-count__unit">s</span></div>';
     }
 
+    function turnClockText(left) {
+      var n = Math.max(0, Number(left) || 0);
+      var m = Math.floor(n / 60);
+      var s = n % 60;
+      return m + ':' + (s < 10 ? '0' : '') + s;
+    }
+
+    function turnClockHtml(game, left) {
+      if (!game || game.phase !== 'play' || game.paused || !left) return '';
+      return '<div class="ouno-turnclock' + (left <= 15 ? ' ouno-turnclock--hot' : '') + '" data-left="' + left + '">' +
+        '<span>' + escHtml(pick({ fr: 'Temps pour répondre', en: 'Time to answer' })) + '</span>' +
+        '<b>' + escHtml(turnClockText(left)) + '</b></div>';
+    }
+
+    function timeoutText(nick, act, color) {
+      var who = nick || pick({ fr: 'Un joueur', en: 'A player' });
+      if (act === 'stop') {
+        return pick({
+          fr: 'La partie s’arrête : plus aucun joueur n’a répondu à temps.',
+          en: 'The game stops: nobody answered in time.'
+        });
+      }
+      if (act === 'out') {
+        return pick({
+          fr: who + ' n’a pas répondu à temps et est retiré de la partie.',
+          en: who + ' did not answer in time and is removed from the game.'
+        });
+      }
+      var text = pick({
+        fr: who + ' n’a pas répondu à temps. Son tour est passé.',
+        en: who + ' did not answer in time. Their turn is skipped.'
+      });
+      if (color && COLORS[color]) {
+        text += ' ' + pick({
+          fr: 'Couleur choisie au hasard : ' + COLORS[color].name + '.',
+          en: 'Random color: ' + COLORS[color].name + '.'
+        });
+      }
+      return text;
+    }
+
     function paintCountdown(root, left) {
       if (!root) return;
-      var label = left ? left + 's' : '';
+      var label = left ? (root.querySelector('.ouno-turnclock') ? turnClockText(left) : left + 's') : '';
       var head = root.querySelector('.ouno-clock');
       if (head) {
         head.textContent = label;
         head.hidden = !left;
+      }
+      var turn = root.querySelector('.ouno-turnclock');
+      if (turn) {
+        turn.hidden = !left;
+        var turnNum = turn.querySelector('b');
+        if (turnNum) turnNum.textContent = left ? turnClockText(left) : '';
+        turn.classList.toggle('ouno-turnclock--hot', left > 0 && left <= 15);
+        turn.setAttribute('data-left', String(left || 0));
       }
       var box = root.querySelector('.ouno-count');
       if (!box) return;
@@ -674,6 +724,7 @@
         waitMore: tagVal(tags, '+wait') === '1',
         ready: parseOrder(tagVal(tags, '+ready')),
         block: '',
+        timeoutNote: phase === 'play' ? (prev.timeoutNote || '') : '',
         winner: (phase === 'cycle' || phase === 'join') ? (prev.winner || '') : '',
         points: (phase === 'cycle' || phase === 'join') ? (prev.points || 0) : 0,
         base: (phase === 'cycle' || phase === 'join') ? (prev.base || 0) : 0,
@@ -737,6 +788,7 @@
             mode: 'play',
             top: tagVal(tags, '+top') || getChannelState(channel).top,
             n: Number(tagVal(tags, '+players') || getChannelState(channel).n),
+            timeoutNote: '',
             toast: pick({ fr: 'La manche commence', en: 'Round started' })
           });
           break;
@@ -773,6 +825,13 @@
             toast: (lastWin.nick || '') + pick({ fr: ' gagne ', en: ' wins ' }) + (lastWin.points || '0') + ' pts'
           });
           break;
+        case 'timeout':
+          patchChannel(channel, {
+            lastEvent: ev,
+            timeoutNote: timeoutText(tagVal(tags, '+nick'), tagVal(tags, '+act'), tagVal(tags, '+color')),
+            toast: timeoutText(tagVal(tags, '+nick'), tagVal(tags, '+act'), tagVal(tags, '+color'))
+          });
+          break;
         case 'game_end':
           playCountsReady[normChan(channel)] = false;
           pendingDraws = pendingDraws.filter(function (d) { return d.channel !== normChan(channel); });
@@ -781,12 +840,17 @@
             lastEvent: ev,
             endWhy: tagVal(tags, '+why'),
             tries: Number(tagVal(tags, '+tries') || 0),
-            toast: tagVal(tags, '+why') === 'idle'
+            toast: tagVal(tags, '+why') === 'timeout'
               ? pick({
-                fr: 'Session arrêtée après ' + (tagVal(tags, '+tries') || '3') + ' relances sans joueur',
-                en: 'Session stopped after ' + (tagVal(tags, '+tries') || '3') + ' empty retries'
+                fr: 'La partie s’arrête : plus aucun joueur n’a répondu à temps.',
+                en: 'The game stops: nobody answered in time.'
               })
-              : pick({ fr: 'Session arrêtée', en: 'Session stopped' })
+              : (tagVal(tags, '+why') === 'idle'
+                ? pick({
+                  fr: 'Session arrêtée après ' + (tagVal(tags, '+tries') || '3') + ' relances sans joueur',
+                  en: 'Session stopped after ' + (tagVal(tags, '+tries') || '3') + ' empty retries'
+                })
+                : pick({ fr: 'Session arrêtée', en: 'Session stopped' }))
           }));
           break;
         case 'cmd_err':
@@ -1369,6 +1433,7 @@
           '<li>Le joker et le +4 sont noirs : celui qui les pose choisit la couleur suivante.</li>' +
           '<li>Le +4 est interdit si tu as encore la couleur en cours. Le joueur suivant pioche 4 cartes et passe son tour.</li>' +
           '<li>Tu peux piocher une carte, puis la jouer ou passer.</li>' +
+          '<li><b>Temps pour répondre</b> — le chrono indique le temps restant. Sans réponse, le tour passe, puis le joueur est retiré.</li>' +
           '<li>Le premier à n’avoir plus de cartes gagne la manche.</li>' +
           '</ul>';
       } else if (modalKind === 'settings') {
@@ -1404,11 +1469,16 @@
       if (game.phase === 'idle') {
         return '<div class="ouno-idle">' +
           '<div class="ouno-idle__logo">UNO</div>' +
-          (game.endWhy === 'idle'
-            ? '<p>' + escHtml(game.toast || pick({
-              fr: 'Session arrêtée après 3 relances sans joueur.',
-              en: 'Session stopped after 3 empty retries.'
-            })) + '</p>'
+          ((game.endWhy === 'idle' || game.endWhy === 'timeout')
+            ? '<p>' + escHtml(game.toast || (game.endWhy === 'timeout'
+              ? pick({
+                fr: 'La partie s’arrête : plus aucun joueur n’a répondu à temps.',
+                en: 'The game stops: nobody answered in time.'
+              })
+              : pick({
+                fr: 'Session arrêtée après 3 relances sans joueur.',
+                en: 'Session stopped after 3 empty retries.'
+              }))) + '</p>'
             : '<p>' + escHtml(pick({
               fr: 'Lance une session, puis rejoins la table.',
               en: 'Start a session, then join the table.'
@@ -1496,11 +1566,15 @@
                 : '<div class="ouno-card ouno-card--hero ouno-card--empty"></div>') +
             '</div>' +
           '</div>' +
+          turnClockHtml(game, left) +
           '<div class="ouno-status">' + colorBadge +
             '<span>' + escHtml(status) + '</span>' +
             (canPass ? '<button type="button" class="ouno-btn" data-act="pass">' +
               escHtml(pick({ fr: 'Passer', en: 'Pass' })) + '</button>' : '') +
           '</div>' +
+          (game.timeoutNote
+            ? '<div class="ouno-block ouno-block--timeout" role="status">' + escHtml(game.timeoutNote) + '</div>'
+            : '') +
           (game.block
             ? '<div class="ouno-block" role="status">' + escHtml(game.block) + '</div>'
             : '') +
@@ -1648,6 +1722,11 @@
         '.ouno-piles{display:flex;gap:1.4rem;align-items:flex-end}',
         '.ouno-pile{display:flex;flex-direction:column;align-items:center;gap:.35rem}',
         '.ouno-pile__label{font-size:.72rem;font-weight:800;letter-spacing:.04em;opacity:.85}',
+        '.ouno-turnclock{display:flex;flex-direction:column;align-items:center;gap:.1rem;min-width:9.5rem;padding:.35rem .8rem .3rem;border-radius:16px;background:#052e16;border:2px solid #FFD100;box-shadow:0 8px 18px rgba(0,0,0,.25)}',
+        '.ouno-turnclock span{font-size:.72rem;font-weight:800;letter-spacing:.04em;color:#fde68a}',
+        '.ouno-turnclock b{font-size:1.7rem;font-weight:900;line-height:1;color:#FFD100;font-variant-numeric:tabular-nums}',
+        '.ouno-turnclock--hot{border-color:#E31C23;animation:ouno-hot 1s ease-in-out infinite}',
+        '.ouno-turnclock--hot b{color:#fff}',
         '.ouno-status{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:center;font-weight:700}',
         '.ouno-color{padding:.12rem .5rem;border-radius:999px;font-size:.72rem;font-weight:800}',
         '.ouno-color--R{background:#E31C23}.ouno-color--V{background:#00A651}.ouno-color--B{background:#0072CE}.ouno-color--J{background:#FFD100;color:#111}',
@@ -1678,6 +1757,7 @@
         '.ouno-result p{margin:.15rem 0;line-height:1.35}',
         '.ouno-relaunch{margin:0;max-width:28rem;font-weight:700;opacity:.92}',
         '.ouno-block{max-width:28rem;margin:.15rem auto 0;padding:.4rem .7rem;border-radius:10px;background:#7f1d1d;color:#fff;font-weight:800;text-align:center}',
+        '.ouno-block--timeout{background:#9a3412}',
         '.ouno-modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.ouno-modal__box{width:min(28rem,100%);background:#10261d;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
         '.ouno-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
@@ -1740,7 +1820,7 @@
           '<span class="ouno-head__title">UNO</span>' +
           '<span class="ouno-head__badge">' + escHtml(badge) + '</span>' +
           '<span class="ouno-toast">' + escHtml(toast) + '</span>' +
-          (left ? '<span class="ouno-clock">' + left + 's</span>' : '') +
+          (left ? '<span class="ouno-clock">' + (game.phase === 'play' ? turnClockText(left) : left + 's') + '</span>' : '') +
           viewBtns(mode) +
         '</div>' +
         '<div class="ouno-stage">' + (botOffline ? offlineHtml(presence) : stageHtml(orbit, game, hand)) + '</div>' +
@@ -1906,8 +1986,14 @@
           syncDom();
           return;
         }
+        if (game.phase === 'play' && !game.paused && left && !root.querySelector('.ouno-turnclock')) {
+          syncDom();
+          return;
+        }
         paintCountdown(root, left);
         if ((game.phase === 'join' || game.phase === 'cycle') && !left) {
+          requestSync(orbit, buf);
+        } else if (game.phase === 'play' && game.deadline && !left && Date.now() - game.deadline < 1500) {
           requestSync(orbit, buf);
         }
       }, 250);
