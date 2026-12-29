@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=22"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=24"
 ]
 ```
 
@@ -41,7 +41,7 @@ Commandes Orbit : `uno`, `rejoindre`, `pret`, `attendre`, `solo`, `play`, `draw`
 Après une manche, les joueurs encore là restent inscrits. Un joueur arrivé pendant la manche s’inscrit pour la suivante dès la fin.
 Si un seul humain est inscrit, le bot ajoute un joueur **IA**. Le bouton **Lancer contre l’IA** n’apparaît qu’une fois la session lancée : il démarre tout de suite, sans attendre la fin du chrono.
 Quand un joueur pioche, des cartes volent de la pioche vers sa main. Un +2 ou un +4 s’affiche en gros plan, puis disparaît. Le bouton **Passer** pulse seulement si aucune carte ne peut être posée.
-La fin de manche affiche **Gagné** et des scintillements jaunes si tu gagnes, ou **On recommence ?** puis **Prochaine partie dans** avec le chrono derrière si tu perds. Les points, les records et le temps restent visibles. Un refus de jeu s’affiche sur la table. Les relances sans joueur indiquent l’essai en cours, jusqu’à l’arrêt après 3 essais.
+La fin de manche affiche **Gagné** et des scintillements jaunes si tu gagnes, ou **On recommence ?** puis **Prochaine partie dans** avec le chrono au premier plan si tu perds. Les points, les records et le temps restent visibles. Un refus de jeu s’affiche sur la table. Les relances sans joueur indiquent l’essai en cours, jusqu’à l’arrêt après 3 essais.
 Sur smartphone, les cartes de la main se rapprochent pour rester toutes visibles dans le cadre. Les cartes des autres joueurs restent dans leur cadre.
 Si le bot Uno n’est pas dans le salon, la table affiche **Bot absent** et les commandes de jeu sont bloquées jusqu’à son retour.
 

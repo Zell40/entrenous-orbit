@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 22;
+  var UNO_VER = 24;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1090,15 +1090,27 @@
             card.style.setProperty('--dx', Math.round((to.left + to.width / 2) - (from.left + from.width / 2) - i * 6) + 'px');
             card.style.setProperty('--dy', Math.round((to.top + to.height / 2) - (from.top + from.height / 2)) + 'px');
             card.style.animationDelay = (i * 0.08) + 's';
+            card.dataset.delay = String(i * 0.08);
             layer.appendChild(card);
           }
         }
       }
+      layer.dataset.started = String(Date.now());
       root.appendChild(layer);
       clearTimeout(playDrawFx._t);
       playDrawFx._t = setTimeout(function () {
         if (layer.parentNode) layer.remove();
       }, reduce ? 1400 : (closeup ? 2200 : 1200));
+    }
+
+    function resumeDrawFx(layer) {
+      if (!layer || !layer.dataset.started) return;
+      var elapsed = Math.max(0, (Date.now() - Number(layer.dataset.started)) / 1000);
+      var nodes = layer.querySelectorAll('.ouno-drawfx__label, .ouno-drawfx__card, .ouno-drawfx__show');
+      for (var i = 0; i < nodes.length; i++) {
+        var base = Number(nodes[i].dataset.delay || 0);
+        nodes[i].style.animationDelay = (base - elapsed) + 's';
+      }
     }
 
     function flushDrawFx(orbit, root) {
@@ -1396,8 +1408,8 @@
 
     function nextRoundHtml(left) {
       return '<div class="ouno-next">' +
-        countHtml(left) +
         '<p>' + escHtml(pick({ fr: 'Prochaine partie dans', en: 'Next game in' })) + '</p>' +
+        countHtml(left) +
         '</div>';
     }
 
@@ -1867,10 +1879,9 @@
         '.ouno-idle--win,.ouno-idle--loss{position:relative;overflow:hidden}',
         '.ouno-gagne{font-size:clamp(2.8rem,10vw,5.2rem);font-weight:900;letter-spacing:.08em;color:#FFD100;line-height:1;-webkit-text-stroke:3px #111;paint-order:stroke fill;text-shadow:4px 4px 0 #111,0 0 22px rgba(255,209,0,.55);animation:ouno-winpop .7s ease}',
         '.ouno-again{font-size:clamp(1.45rem,4.4vw,2.05rem);font-weight:900;color:#FFD100;letter-spacing:.02em;text-shadow:2px 2px 0 #111}',
-        '.ouno-next{display:grid;place-items:center;min-height:6.6rem;min-width:13rem}',
-        '.ouno-next .ouno-count,.ouno-next p{grid-area:1/1}',
-        '.ouno-next .ouno-count{opacity:.38;z-index:0}',
-        '.ouno-next p{position:relative;z-index:1;margin:0;font-weight:900;font-size:1.12rem;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.9),0 0 12px rgba(0,0,0,.7)}',
+        '.ouno-next{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.35rem;min-width:13rem}',
+        '.ouno-next .ouno-count{opacity:1;position:relative;z-index:1}',
+        '.ouno-next p{margin:0;font-weight:900;font-size:1.12rem;color:#fff}',
         '.ouno-sparkles{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:2}',
         '.ouno-sparkles i{position:absolute;width:9px;height:9px;margin:-4px 0 0 -4px;border-radius:50%;background:#FFD100;box-shadow:0 0 10px 3px rgba(255,209,0,.85);animation:ouno-spark 1.35s ease-in-out infinite}',
         '.ouno-sparkles i:nth-child(3n){width:5px;height:5px;background:#fff6bf}',
@@ -2096,7 +2107,10 @@
         }
       };
       applyViewMode(orbit, mode);
-      if (liveDraw && !botOffline) root.appendChild(liveDraw);
+      if (liveDraw && !botOffline) {
+        root.appendChild(liveDraw);
+        resumeDrawFx(liveDraw);
+      }
       flushDrawFx(orbit, root);
       fitHand(root);
     }
