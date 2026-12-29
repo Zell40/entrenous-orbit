@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 6;
+  var UNO_VER = 7;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -33,6 +33,7 @@
 
     var pluginOrbit = null;
     var store = { byChannel: {}, hands: {}, rev: 0, listeners: [] };
+    var botPresenceAt = Object.create(null);
     var syncAt = Object.create(null);
     var viewMode = VIEW_FULL;
     var chatUnread = 0;
@@ -104,6 +105,92 @@
       var c = cfg(orbit);
       if (c.channelsAll) return true;
       return c.channels.indexOf(n) >= 0;
+    }
+
+    function memberNickKey(key, member) {
+      var n = (member && (member.nick || member.name)) || key;
+      return String(n || '').toLowerCase().replace(/^[@+%~&]/, '');
+    }
+
+    function ircBotNicks(orbit) {
+      var bots = cfg(orbit).botNicks.filter(function (n) {
+        return n && n !== 'ia' && !/^ia\d+$/.test(n);
+      });
+      return bots.length ? bots : ['uno'];
+    }
+
+    function findChannelBuffer(orbit, bufferKey) {
+      var st = (orbit && orbit.state && orbit.state.get && orbit.state.get()) || {};
+      var buffers = st.buffers || {};
+      if (bufferKey && buffers[bufferKey]) return { st: st, buf: buffers[bufferKey] };
+      var want = normChan(resolveChannelName(orbit, bufferKey) || bufferKey);
+      var keys = Object.keys(buffers);
+      for (var i = 0; i < keys.length; i++) {
+        var buf = buffers[keys[i]] || {};
+        var name = buf.name || keys[i];
+        if (isChannelName(name) && normChan(name) === want) return { st: st, buf: buf };
+      }
+      return { st: st, buf: null };
+    }
+
+    function channelMemberNicks(buf) {
+      var members = (buf && buf.members) || {};
+      if (Array.isArray(members)) {
+        return members.map(function (m) { return memberNickKey('', m); }).filter(Boolean);
+      }
+      return Object.keys(members).map(function (k) {
+        return memberNickKey(k, members[k]);
+      }).filter(Boolean);
+    }
+
+    function unoBotPresence(orbit, bufferKey) {
+      if (!orbit || !bufferKey) return 'unknown';
+      var found = findChannelBuffer(orbit, bufferKey);
+      var buf = found.buf;
+      if (!buf) return 'unknown';
+      var nicks = channelMemberNicks(buf);
+      var bots = ircBotNicks(orbit);
+      if (nicks.some(function (n) { return bots.indexOf(n) >= 0; })) return 'present';
+      var me = myNickKey(orbit);
+      var hasMe = me && nicks.indexOf(me) >= 0;
+      if (hasMe || (buf.joined && nicks.length > 0)) return 'absent';
+      return 'unknown';
+    }
+
+    function unoBotReady(orbit, bufferKey) {
+      return unoBotPresence(orbit, bufferKey) === 'present';
+    }
+
+    function noteBotPresence(orbit, bufferKey) {
+      var key = normChan(resolveChannelName(orbit, bufferKey) || bufferKey);
+      var presence = unoBotPresence(orbit, bufferKey);
+      var prev = botPresenceAt[key];
+      botPresenceAt[key] = presence;
+      if (presence === 'present' && prev && prev !== 'present') requestSync(orbit, bufferKey);
+      return presence;
+    }
+
+    function offlineHtml(presence) {
+      if (presence === 'unknown') {
+        return '<div class="ouno-idle ouno-offline" role="status">' +
+          '<div class="ouno-idle__logo">UNO</div>' +
+          '<p>' + escHtml(pick({ fr: 'Connexion au jeu…', en: 'Connecting to the game…' })) + '</p>' +
+          '<p class="ouno-offline__txt">' + escHtml(pick({
+            fr: 'Recherche du bot Uno dans le salon…',
+            en: 'Looking for the Uno bot in the channel…'
+          })) + '</p></div>';
+      }
+      return '<div class="ouno-idle ouno-offline" role="status">' +
+        '<div class="ouno-idle__logo">UNO</div>' +
+        '<span class="ouno-offline__badge">' + escHtml(pick({ fr: 'Bot absent', en: 'Bot offline' })) + '</span>' +
+        '<p>' + escHtml(pick({
+          fr: 'Le jeu n’est pas disponible actuellement',
+          en: 'The game is not available right now'
+        })) + '</p>' +
+        '<p class="ouno-offline__txt">' + escHtml(pick({
+          fr: 'Le bot Uno n’est pas dans le salon. La partie reprendra quand il sera reconnecté.',
+          en: 'The Uno bot is not in the channel. The game will resume when it reconnects.'
+        })) + '</p></div>';
     }
 
     function isBouncerSession(orbit) {
@@ -769,6 +856,15 @@
 
     function sendCmd(orbit, buffer, name, arg) {
       if (!orbit || !buffer || !name) return;
+      if (name !== 'sync' && !unoBotReady(orbit, buffer)) {
+        var waiting = unoBotPresence(orbit, buffer) === 'unknown';
+        patchChannel(buffer, {
+          toast: waiting
+            ? pick({ fr: 'Recherche du bot Uno…', en: 'Looking for the Uno bot…' })
+            : pick({ fr: 'Le bot Uno est absent du salon.', en: 'The Uno bot is offline.' })
+        });
+        return;
+      }
       var target = resolveChannelName(orbit, buffer) || buffer;
       var tags = '+un=v1;+ev=cmd;+name=' + escapeIrcTag(name);
       if (arg != null && String(arg) !== '') tags += ';+arg=' + escapeIrcTag(arg);
@@ -795,6 +891,7 @@
     }
 
     function requestSync(orbit, buffer) {
+      if (!unoBotReady(orbit, buffer)) return;
       var key = normChan(resolveChannelName(orbit, buffer) || buffer);
       var now = Date.now();
       if (syncAt[key] && now - syncAt[key] < 2500) return;
@@ -1141,6 +1238,9 @@
         '.ouno-card__chosen{position:absolute;left:8px;right:8px;bottom:8px;height:7px;border-radius:99px;box-shadow:0 0 0 1px #fff}',
         '.ouno-card__chosen--R{background:#E31C23}.ouno-card__chosen--V{background:#00A651}.ouno-card__chosen--B{background:#0072CE}.ouno-card__chosen--J{background:#FFD100}',
         '.ouno-idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem;padding:1.2rem;text-align:center}',
+        '.ouno-offline__badge{font-size:.78rem;font-weight:800;letter-spacing:.04em;padding:.2rem .7rem;border-radius:999px;background:#E31C23;color:#fff}',
+        '.ouno-offline__txt{max-width:28rem;opacity:.88;line-height:1.4}',
+        '.ouno-panel--offline .ouno-head__badge{background:#7f1d1d}',
         '.ouno-idle__logo{font-size:clamp(2.4rem,8vw,4.4rem);font-weight:900;letter-spacing:.12em;color:#FFD100;-webkit-text-stroke:3px #111;paint-order:stroke fill;text-shadow:4px 4px 0 #111}',
         '.ouno-table{flex:1;min-height:0;display:flex;flex-direction:column}',
         '.ouno-opps{display:flex;gap:.55rem;overflow-x:auto;padding:.55rem .7rem .2rem;flex:0 0 auto}',
@@ -1205,25 +1305,38 @@
         return;
       }
       var game = getChannelState(buffer);
-      if (game.phase === 'idle' && !c.showWhenIdle) {
+      var presence = noteBotPresence(orbit, buffer);
+      var botOffline = presence !== 'present';
+      if (game.phase === 'idle' && !c.showWhenIdle && !botOffline) {
         root.hidden = true;
         clearShellLayout();
         return;
       }
       root.hidden = false;
       root.classList.toggle('ouno-panel--large', cardSize(orbit) === 'large');
-      var left = remainingOf(game);
+      root.classList.toggle('ouno-panel--offline', botOffline);
+      var left = botOffline ? 0 : remainingOf(game);
       var hand = getHand(buffer);
+      var badge = botOffline
+        ? (presence === 'unknown'
+          ? pick({ fr: 'Connexion', en: 'Connecting' })
+          : pick({ fr: 'Bot absent', en: 'Bot offline' }))
+        : phaseBadge(game);
+      var toast = botOffline
+        ? (presence === 'unknown'
+          ? pick({ fr: 'Recherche du bot Uno…', en: 'Looking for the Uno bot…' })
+          : pick({ fr: 'Bot Uno déconnecté', en: 'Uno bot disconnected' }))
+        : (game.toast || '');
       root.innerHTML =
         '<div class="ouno-head">' +
           '<span class="ouno-head__logo">UNO</span>' +
           '<span class="ouno-head__title">UNO</span>' +
-          '<span class="ouno-head__badge">' + escHtml(phaseBadge(game)) + '</span>' +
-          '<span class="ouno-toast">' + escHtml(game.toast || '') + '</span>' +
+          '<span class="ouno-head__badge">' + escHtml(badge) + '</span>' +
+          '<span class="ouno-toast">' + escHtml(toast) + '</span>' +
           (left ? '<span class="ouno-clock">' + left + 's</span>' : '') +
           viewBtns(mode) +
         '</div>' +
-        '<div class="ouno-stage">' + stageHtml(orbit, game, hand) + '</div>' +
+        '<div class="ouno-stage">' + (botOffline ? offlineHtml(presence) : stageHtml(orbit, game, hand)) + '</div>' +
         modalHtml(orbit);
 
       root.onclick = function (ev) {
@@ -1336,6 +1449,13 @@
           noteIncomingChat(orbit, msg);
           return;
         }
+        if (cmd === 'JOIN' || cmd === 'PART' || cmd === 'QUIT' || cmd === 'KICK'
+            || cmd === 'NICK' || cmd === '353' || cmd === '366') {
+          // Orbit met à jour la liste des membres après le raw : relire ensuite.
+          syncDom();
+          setTimeout(syncDom, 0);
+          return;
+        }
         if (cmd !== 'TAGMSG') return;
         var tags = msg.tags || {};
         if (tagVal(tags, UN) !== 'v1') return;
@@ -1358,10 +1478,17 @@
       orbit.on('connected', syncDom);
       orbit.on('status', syncDom);
       setInterval(function () {
-        var root = document.getElementById('ouno-dom-panel');
-        if (!root || root.hidden) return;
         var buf = orbit.state.active();
         if (!buf || !isUnoChannel(orbit, buf)) return;
+        var key = normChan(resolveChannelName(orbit, buf) || buf);
+        var presence = unoBotPresence(orbit, buf);
+        if (botPresenceAt[key] !== presence) {
+          syncDom();
+          return;
+        }
+        var root = document.getElementById('ouno-dom-panel');
+        if (!root || root.hidden) return;
+        if (presence !== 'present') return;
         var game = getChannelState(buf);
         var left = remainingOf(game);
         if ((game.phase === 'join' || game.phase === 'cycle') && left && !root.querySelector('.ouno-count')) {
@@ -1380,6 +1507,16 @@
           var buf = orbit.state.active();
           if (!buf || !isUnoChannel(orbit, buf)) {
             orbit.notify('Uno', pick({ fr: 'Ouvrez #Uno.chat d\'abord.', en: 'Open #Uno.chat first.' }));
+            return;
+          }
+          if (!unoBotReady(orbit, buf)) {
+            var waiting = unoBotPresence(orbit, buf) === 'unknown';
+            orbit.notify('Uno', waiting
+              ? pick({ fr: 'Connexion au jeu…', en: 'Connecting to the game…' })
+              : pick({
+                fr: 'Le jeu n\'est pas disponible actuellement (bot absent).',
+                en: 'The game is not available right now (bot offline).'
+              }));
             return;
           }
           sendCmd(orbit, buf, 'uno');

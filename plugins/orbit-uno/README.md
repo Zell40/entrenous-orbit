@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=6"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=7"
 ]
 ```
 
@@ -37,6 +37,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 
 Commandes Orbit : `uno`, `rejoindre`, `solo`, `play`, `draw`, `pass`, `color`, `sync`.
 Si un seul humain est inscrit, le bot ajoute un joueur **IA**. `solo` / **Lancer contre l’IA** démarre tout de suite, sans attendre la fin du chrono.
+Si le bot Uno n’est pas dans le salon, la table affiche **Bot absent** et les commandes de jeu sont bloquées jusqu’à son retour.
 
 ## Développement local (WSL)
 
