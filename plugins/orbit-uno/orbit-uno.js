@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 12;
+  var UNO_VER = 13;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -41,6 +41,7 @@
     var chatUnread = 0;
     var chatBadgeArmed = false;
     var modalKind = '';
+    var headMenuOpen = false;
     var lastWin = null;
 
     function subscribe(fn) {
@@ -1158,22 +1159,34 @@
       var paneTitle = mode === VIEW_CHAT
         ? pick({ fr: 'Afficher le jeu', en: 'Show game' })
         : pick({ fr: 'Afficher le tchat', en: 'Show chat' });
-      return '<div class="ouno-head__actions">' +
-        '<button type="button" class="ouno-head__btn" data-act="help" title="' +
-          escHtml(pick({ fr: 'Aide', en: 'Help' })) + '">?</button>' +
-        '<button type="button" class="ouno-head__btn" data-act="rules" title="' +
-          escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '">' + iconSvg('rules') + '</button>' +
-        '<button type="button" class="ouno-head__btn" data-act="settings" title="' +
-          escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '">' + iconSvg('gear') + '</button>' +
-        '<button type="button" class="ouno-head__btn' + (mode === VIEW_SPLIT ? ' ouno-head__btn--on' : '') +
-          '" data-act="' + layoutAct + '" title="' + escHtml(layoutTitle) + '">' + iconSvg(layoutIcon) + '</button>' +
-        '<button type="button" class="ouno-head__btn' + (mode === VIEW_CHAT ? ' ouno-head__btn--on' : '') +
+      var chatBtn = '<button type="button" class="ouno-head__btn' + (mode === VIEW_CHAT ? ' ouno-head__btn--on' : '') +
           (mode !== VIEW_CHAT && chatUnread ? ' ouno-head__btn--ping' : '') +
           '" data-act="' + paneAct + '" title="' + escHtml(paneTitle) + '">' + iconSvg(paneIcon) +
           (mode !== VIEW_CHAT && chatUnread ? '<span class="ouno-head__unread">' +
             (chatUnread > 99 ? '99+' : String(chatUnread)) + '</span>' : '') +
-          '</button>' +
-        '</div>';
+          '</button>';
+      return '<div class="ouno-head__actions">' +
+        '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="help" title="' +
+          escHtml(pick({ fr: 'Aide', en: 'Help' })) + '">?</button>' +
+        '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="rules" title="' +
+          escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '">' + iconSvg('rules') + '</button>' +
+        '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="settings" title="' +
+          escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '">' + iconSvg('gear') + '</button>' +
+        '<button type="button" class="ouno-head__btn ouno-head__desk' + (mode === VIEW_SPLIT ? ' ouno-head__btn--on' : '') +
+          '" data-act="' + layoutAct + '" title="' + escHtml(layoutTitle) + '">' + iconSvg(layoutIcon) + '</button>' +
+        chatBtn +
+        '<button type="button" class="ouno-head__btn ouno-head__more' + (headMenuOpen ? ' ouno-head__btn--on' : '') +
+          '" data-act="head-menu" aria-expanded="' + (headMenuOpen ? 'true' : 'false') + '" title="' +
+          escHtml(pick({ fr: 'Menu', en: 'Menu' })) + '">⋯</button>' +
+        '</div>' +
+        (headMenuOpen
+          ? '<div class="ouno-head__menu" role="menu">' +
+            '<button type="button" role="menuitem" data-act="help">? ' + escHtml(pick({ fr: 'Aide', en: 'Help' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="rules">' + iconSvg('rules') + ' ' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="settings">' + iconSvg('gear') + ' ' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="' + layoutAct + '">' + iconSvg(layoutIcon) + ' ' + escHtml(layoutTitle) + '</button>' +
+            '</div>'
+          : '');
     }
 
     function isAiNick(game, nick) {
@@ -1623,11 +1636,16 @@
         '@media(max-width:880px){body.ouno-full .app,body.ouno-full #app,body.ouno-full .shell,body.ouno-full .layout{width:100%!important;max-width:none!important;margin:0!important;padding:0!important;height:100%!important;min-height:100svh!important}body.ouno-full .topbar{z-index:60!important;position:relative}body.ouno-full .sidebar,body.ouno-full .side,body.ouno-full .rail,body.ouno-full aside.sidebar,body.ouno-full .members,body.ouno-full .memberlist,body.ouno-split .sidebar,body.ouno-split .side,body.ouno-split .rail,body.ouno-split aside.sidebar,body.ouno-split .members,body.ouno-split .memberlist{z-index:90!important}body.ouno-full .nav-backdrop,body.ouno-split .nav-backdrop{z-index:80!important}}',
         '@media(min-width:1000px){body.ouno-split .main{display:grid!important;grid-template-columns:minmax(28rem,1.25fr) minmax(14rem,.7fr);grid-template-rows:auto auto 1fr auto;align-items:stretch;overflow:hidden}body.ouno-split .topbar{grid-column:1/-1;grid-row:1}body.ouno-split .main__room-bg{grid-column:2;grid-row:2/4;height:auto!important}body.ouno-split #ouno-dom-panel{grid-column:1;grid-row:2/-1;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;border-bottom:0;border-right:1px solid rgba(239,68,68,.28)}body.ouno-split .chan-hero{grid-column:2;grid-row:2}body.ouno-split .messages{grid-column:2;grid-row:3;min-height:0}body.ouno-split .composer{grid-column:2;grid-row:4}body.ouno-split .main>:not(.topbar):not(#ouno-dom-panel):not(.main__room-bg):not(.chan-hero):not(.messages):not(.composer){grid-column:2}}',
         '@media(max-width:999px){body.ouno-split .main{display:flex;flex-direction:column;overflow:hidden}body.ouno-split #ouno-dom-panel{flex:0 1 auto;min-height:0;max-height:min(58vh,calc(100dvh - 12rem));overflow:hidden}body.ouno-split .messages{flex:1 1 auto;min-height:8rem}}',
-        '.ouno-head{position:relative;display:flex;align-items:center;gap:.45rem;padding:.42rem .7rem;background:#E31C23;color:#fff;flex:0 0 auto;z-index:30}',
-        '.ouno-head__logo{width:28px;height:28px;border-radius:8px;background:#FFD100;color:#111;font-weight:900;display:inline-flex;align-items:center;justify-content:center;letter-spacing:-.04em;font-size:.72rem;box-shadow:0 0 0 2px #111}',
-        '.ouno-head__title{font-weight:800;font-size:.92rem;letter-spacing:.08em}',
-        '.ouno-head__badge{font-size:.68rem;font-weight:800;padding:.16rem .6rem;border-radius:999px;background:rgba(255,255,255,.16)}',
-        '.ouno-head__actions{margin-left:auto;display:flex;gap:.28rem}',
+        '.ouno-head{position:relative;display:flex;align-items:center;gap:.45rem;padding:.42rem .7rem;background:#E31C23;color:#fff;flex:0 0 auto;z-index:30;min-width:0;overflow:visible}',
+        '.ouno-head__logo{width:28px;height:28px;border-radius:8px;background:#FFD100;color:#111;font-weight:900;display:inline-flex;align-items:center;justify-content:center;letter-spacing:-.04em;font-size:.72rem;box-shadow:0 0 0 2px #111;flex:0 0 auto}',
+        '.ouno-head__title{font-weight:800;font-size:.92rem;letter-spacing:.08em;flex:0 0 auto}',
+        '.ouno-head__badge{font-size:.68rem;font-weight:800;padding:.16rem .6rem;border-radius:999px;background:rgba(255,255,255,.16);flex:0 0 auto;white-space:nowrap}',
+        '.ouno-head__actions{margin-left:auto;display:flex;gap:.28rem;flex:0 0 auto}',
+        '.ouno-head__btn.ouno-head__more,.ouno-head__menu{display:none}',
+        '.ouno-head__menu{position:absolute;top:calc(100% + 6px);right:.45rem;z-index:50;min-width:12.5rem;padding:.35rem;border-radius:12px;background:#10261d;color:#fff;border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 28px rgba(0,0,0,.35);flex-direction:column;gap:.2rem}',
+        '.ouno-head__menu button{display:flex;align-items:center;gap:.55rem;width:100%;border:0;border-radius:9px;background:transparent;color:#fff;padding:.55rem .65rem;font-weight:800;text-align:left;cursor:pointer}',
+        '.ouno-head__menu button:hover,.ouno-head__menu button:focus{background:rgba(255,255,255,.12)}',
+        '.ouno-head__menu svg{width:18px;height:18px;flex:0 0 auto}',
         '.ouno-head__btn{position:relative;border:0;background:rgba(255,255,255,.16);color:#fff;min-width:36px;min-height:34px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;font-weight:800}',
         '.ouno-head__unread{position:absolute;top:-5px;right:-5px;min-width:1.15rem;height:1.15rem;padding:0 .22rem;border-radius:999px;background:#dc2626;color:#fff;font-size:.62rem;font-weight:800;line-height:1.15rem;text-align:center}',
         '.ouno-head__btn--ping{box-shadow:0 0 0 2px rgba(250,204,21,.8)}',
@@ -1773,7 +1791,7 @@
         '.ouno-drawfx__card{position:absolute;width:42px;height:62px;border-radius:8px;border:2px solid #fff;background:repeating-linear-gradient(135deg,#111 0 8px,#1f2937 8px 16px);box-shadow:0 6px 14px rgba(0,0,0,.35);animation:ouno-drawfly .72s ease forwards}',
         '@keyframes ouno-drawfly{0%{transform:translate(0,0) rotate(-10deg) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(14deg) scale(.72);opacity:.2}}',
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
-        '@media (max-width:720px){.ouno-hand .ouno-card{--cw:70px;--ch:104px;margin-left:-16px}.ouno-hand{min-height:128px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}}',
+        '@media (max-width:720px){.ouno-hand .ouno-card{--cw:70px;--ch:104px;margin-left:-16px}.ouno-hand{min-height:128px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}}',
         '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label{transition:none;animation:none;transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}}'
       ].join('');
     }
@@ -1842,14 +1860,19 @@
           return;
         }
         var btn = ev.target.closest('[data-act]');
+        if (headMenuOpen && !ev.target.closest('.ouno-head__menu') && !(btn && btn.getAttribute('data-act') === 'head-menu')) {
+          headMenuOpen = false;
+          if (!btn) { emit(); return; }
+        }
         if (!btn) return;
         var act = btn.getAttribute('data-act');
-        if (act === 'view-full') { setViewMode(orbit, VIEW_FULL); return; }
-        if (act === 'view-split') { setViewMode(orbit, VIEW_SPLIT); return; }
-        if (act === 'view-chat') { setViewMode(orbit, VIEW_CHAT); return; }
-        if (act === 'help') { modalKind = 'help'; emit(); return; }
-        if (act === 'rules') { modalKind = 'rules'; emit(); return; }
-        if (act === 'settings') { modalKind = 'settings'; emit(); return; }
+        if (act === 'head-menu') { headMenuOpen = !headMenuOpen; emit(); return; }
+        if (act === 'view-full') { headMenuOpen = false; setViewMode(orbit, VIEW_FULL); return; }
+        if (act === 'view-split') { headMenuOpen = false; setViewMode(orbit, VIEW_SPLIT); return; }
+        if (act === 'view-chat') { headMenuOpen = false; setViewMode(orbit, VIEW_CHAT); return; }
+        if (act === 'help') { headMenuOpen = false; modalKind = 'help'; emit(); return; }
+        if (act === 'rules') { headMenuOpen = false; modalKind = 'rules'; emit(); return; }
+        if (act === 'settings') { headMenuOpen = false; modalKind = 'settings'; emit(); return; }
         if (act === 'card-normal') { try { orbit.storage.set(STORAGE_CARD, 'normal'); } catch (e) {} emit(); return; }
         if (act === 'card-large') { try { orbit.storage.set(STORAGE_CARD, 'large'); } catch (e) {} emit(); return; }
         if (act === 'toggle-hints') {
