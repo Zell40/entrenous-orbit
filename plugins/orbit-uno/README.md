@@ -2,7 +2,7 @@
 
 Interface **Orbit** pour le bot Limnoria **Uno** sur EntreNous.
 
-Le bot envoie l’état de la table en **TAGMSG IRCv3** (`+un=v1`, `+ev=…`). La main du joueur arrive en TAGMSG **privé**. Le plugin affiche une table : adversaires, pioche, zone de pose, main, choix de couleur.
+Le bot envoie l’état de la table en **TAGMSG IRCv3** (`+un=v1`, `+ev=…`). La main du joueur arrive en TAGMSG **privé**. Le plugin affiche une table : adversaires autour, pioche, zone de pose, main centrée, choix de couleur.
 
 Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou split, aide, règles, paramètres.
 
@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=10"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=11"
 ]
 ```
 

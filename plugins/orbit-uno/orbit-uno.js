@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 10;
+  var UNO_VER = 11;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -835,8 +835,8 @@
 
     function cardTitle(card) {
       var p = cardParts(card);
-      if (p.raw === 'C4') return '+4';
-      if (p.c === 'C') return pick({ fr: 'Joker couleur', en: 'Wild' });
+      if (p.raw === 'C4') return pick({ fr: '+4, choisir une couleur', en: '+4, pick a color' });
+      if (p.c === 'C') return pick({ fr: 'Joker, choisir une couleur', en: 'Wild, pick a color' });
       var col = COLORS[p.c] ? COLORS[p.c].name : p.c;
       if (p.v === 'S') return col + ' Saute';
       if (p.v === 'I') return col + ' Inverse';
@@ -887,15 +887,19 @@
         ? ('<span class="ouno-card__oval ouno-card__oval--wild">' +
           '<i class="ouno-q ouno-q--R"></i><i class="ouno-q ouno-q--B"></i>' +
           '<i class="ouno-q ouno-q--J"></i><i class="ouno-q ouno-q--V"></i>' +
-          (p.raw === 'C4' ? '<b>+4</b>' : '') +
           '</span>')
         : ('<span class="ouno-card__oval"><b>' + escHtml(label) + '</b></span>');
+      var hues = (wild && !opts.back)
+        ? '<span class="ouno-card__spine" aria-hidden="true"><i></i><i></i><i></i><i></i></span>' +
+          '<span class="ouno-card__hues" aria-hidden="true"><i></i><i></i><i></i><i></i></span>'
+        : '';
       var inner = opts.back
         ? '<span class="ouno-card__logo">UNO</span>'
         : ('<span class="ouno-card__corner">' + escHtml(label) + '</span>' +
           oval +
           '<span class="ouno-card__corner ouno-card__corner--br">' + escHtml(label) + '</span>' +
-          colorStripe);
+          colorStripe +
+          hues);
       var attrs = '';
       if (opts.act) attrs += ' data-act="' + escHtml(opts.act) + '"';
       if (opts.card) attrs += ' data-card="' + escHtml(opts.card) + '"';
@@ -907,11 +911,11 @@
         inner + '</' + tag + '>';
     }
 
-    function backsHtml(n, mini) {
-      var max = Math.min(Number(n) || 0, mini ? 8 : 10);
+    function backsHtml(n) {
+      var max = Math.min(Number(n) || 0, 8);
       var html = '';
       var i;
-      for (i = 0; i < max; i++) html += cardHtml('', { back: true, mini: true });
+      for (i = 0; i < max; i++) html += cardHtml('', { back: true });
       if ((Number(n) || 0) > max) html += '<span class="ouno-more">+' + ((Number(n) || 0) - max) + '</span>';
       return html || '<span class="ouno-more">0</span>';
     }
@@ -1282,24 +1286,58 @@
       })) + '</p>';
     }
 
+    function seatSlots(n) {
+      if (n <= 1) return ['top'];
+      if (n === 2) return ['left', 'right'];
+      if (n === 3) return ['left', 'top', 'right'];
+      if (n === 4) return ['left', 'tl', 'tr', 'right'];
+      var slots = ['left', 'tl', 'top', 'tr', 'right'];
+      var i;
+      for (i = 5; i < n; i++) slots.push(i % 2 ? 'tr' : 'tl');
+      return slots;
+    }
+
+    function othersFromMe(game, me) {
+      var order = game.order && game.order.length ? game.order.slice() : Object.keys(game.counts || {});
+      var meKey = String(me || '').toLowerCase();
+      var idx = -1;
+      var i;
+      for (i = 0; i < order.length; i++) {
+        if (String(order[i]).toLowerCase() === meKey) { idx = i; break; }
+      }
+      if (idx < 0) {
+        return order.filter(function (n) { return String(n).toLowerCase() !== meKey; });
+      }
+      var others = [];
+      for (i = 1; i < order.length; i++) {
+        var nick = order[(idx + i) % order.length];
+        if (String(nick).toLowerCase() !== meKey) others.push(nick);
+      }
+      return others;
+    }
+
     function opponentsHtml(game, me) {
-      var order = game.order && game.order.length ? game.order : Object.keys(game.counts || {});
-      var others = order.filter(function (n) { return String(n).toLowerCase() !== String(me || '').toLowerCase(); });
+      var others = othersFromMe(game, me);
       if (!others.length) {
-        return '<div class="ouno-opp ouno-opp--empty">' +
+        return '<div class="ouno-opp ouno-opp--empty ouno-opp--top">' +
           escHtml(pick({ fr: 'En attente d’adversaires', en: 'Waiting for opponents' })) + '</div>';
       }
-      return others.map(function (nick) {
+      var seats = seatSlots(others.length);
+      return others.map(function (nick, i) {
         var n = countOf(game, nick);
         var active = String(game.turn || '').toLowerCase() === String(nick).toLowerCase();
         var uno = n === 1;
         var ai = isAiNick(game, nick);
-        return '<div class="ouno-opp' + (active ? ' ouno-opp--turn' : '') + (uno ? ' ouno-opp--uno' : '') + (ai ? ' ouno-opp--ai' : '') + '" data-nick="' + escHtml(nick) + '">' +
+        var seat = seats[i] || 'top';
+        return '<div class="ouno-opp ouno-opp--' + seat + (active ? ' ouno-opp--turn' : '') + (uno ? ' ouno-opp--uno' : '') + (ai ? ' ouno-opp--ai' : '') + '" data-nick="' + escHtml(nick) + '" data-seat="' + seat + '">' +
           '<div class="ouno-opp__name">' + escHtml(nick) +
             (ai ? aiBadge(nick) : '') +
             (uno ? ' <b>UNO</b>' : '') +
-            '<span>' + n + '</span></div>' +
-          '<div class="ouno-opp__cards">' + backsHtml(n, true) + '</div></div>';
+          '</div>' +
+          '<div class="ouno-opp__count">' + n + '<small>' +
+            escHtml(n > 1 ? pick({ fr: ' cartes', en: ' cards' }) : pick({ fr: ' carte', en: ' card' })) +
+          '</small></div>' +
+          '<div class="ouno-opp__cards">' + backsHtml(n) + '</div></div>';
       }).join('');
     }
 
@@ -1418,7 +1456,7 @@
           '<div class="ouno-pick__row">' +
           ['R', 'V', 'B', 'J'].map(function (c) {
             return '<button type="button" class="ouno-pick__btn ouno-pick__btn--' + c + '" data-act="color" data-color="' +
-              c + '">' + escHtml(COLORS[c].name) + '</button>';
+              c + '"><i aria-hidden="true"></i><span>' + escHtml(COLORS[c].name) + '</span></button>';
           }).join('') +
           '</div></div>'
         : '';
@@ -1437,7 +1475,9 @@
                 : pick({ fr: 'Tour de ', en: 'Turn: ' }) + game.turn)
               : ''))));
 
+      var seatN = othersFromMe(game, me).length;
       return '<div class="ouno-table">' +
+        '<div class="ouno-arena ouno-arena--' + Math.max(1, seatN) + '">' +
         '<div class="ouno-opps">' + opponentsHtml(game, me) + '</div>' +
         '<div class="ouno-felt">' +
           '<div class="ouno-piles">' +
@@ -1471,6 +1511,7 @@
             })) + '</div>'
             : '') +
           picker +
+        '</div>' +
         '</div>' +
         '<div class="ouno-handwrap">' +
           '<div class="ouno-hand__label">' +
@@ -1553,17 +1594,25 @@
         '.ouno-q--B{background:#0072CE;border-radius:0 50% 0 0}',
         '.ouno-q--J{background:#FFD100;border-radius:0 0 0 50%}',
         '.ouno-q--V{background:#00A651;border-radius:0 0 50% 0}',
-        '.ouno-card__oval--wild b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;transform:rotate(32deg);font-size:1.05rem;color:#fff;-webkit-text-stroke:2px #111;paint-order:stroke fill}',
         '.ouno-card__oval b,.ouno-card__corner{color:#fff;font-weight:900;-webkit-text-stroke:2.2px #111;paint-order:stroke fill;text-shadow:1px 1px 0 #111}',
         '.ouno-card__oval b{font-size:1.45rem;transform:rotate(32deg);line-height:1}',
-        '.ouno-card--mini .ouno-card__oval,.ouno-card--mini .ouno-card__corner{display:none}',
+        '.ouno-card--mini .ouno-card__oval,.ouno-card--mini .ouno-card__corner,.ouno-card--mini .ouno-card__hues,.ouno-card--mini .ouno-card__spine{display:none}',
         '.ouno-card--hero .ouno-card__oval b{font-size:1.95rem}',
-        '.ouno-card--hero .ouno-card__oval--wild b{font-size:1.35rem}',
+        '.ouno-card__hues,.ouno-card__spine{display:flex}',
+        '.ouno-card__hues{position:absolute;left:16px;right:7px;bottom:7px;gap:3px;height:11px}',
+        '.ouno-card__spine{position:absolute;left:4px;top:22px;bottom:20px;width:10px;flex-direction:column;gap:2px}',
+        '.ouno-card__hues i,.ouno-card__spine i{flex:1;border-radius:99px;box-shadow:0 0 0 1px rgba(255,255,255,.85)}',
+        '.ouno-card__hues i:nth-child(1),.ouno-card__spine i:nth-child(1){background:#E31C23}',
+        '.ouno-card__hues i:nth-child(2),.ouno-card__spine i:nth-child(2){background:#00A651}',
+        '.ouno-card__hues i:nth-child(3),.ouno-card__spine i:nth-child(3){background:#0072CE}',
+        '.ouno-card__hues i:nth-child(4),.ouno-card__spine i:nth-child(4){background:#FFD100}',
+        '.ouno-card--wild .ouno-card__corner--br{display:none}',
+        '.ouno-hand .ouno-card--wild .ouno-card__oval--wild{width:78%;height:56%}',
         '.ouno-card__corner{position:absolute;top:4px;left:6px;font-size:.82rem}',
         '.ouno-card__corner--br{top:auto;left:auto;right:6px;bottom:4px;transform:rotate(180deg)}',
         '.ouno-card__logo{font-weight:900;letter-spacing:.02em;transform:rotate(-18deg);color:#FFD100;font-size:1.05em;-webkit-text-stroke:1.6px #111;paint-order:stroke fill;text-shadow:2px 2px 0 #111}',
         '.ouno-card--hero .ouno-card__logo{font-size:1.55rem}',
-        '.ouno-card__chosen{position:absolute;left:8px;right:8px;bottom:8px;height:7px;border-radius:99px;box-shadow:0 0 0 1px #fff}',
+        '.ouno-card__chosen{position:absolute;left:8px;right:8px;bottom:20px;height:7px;border-radius:99px;box-shadow:0 0 0 1px #fff}',
         '.ouno-card__chosen--R{background:#E31C23}.ouno-card__chosen--V{background:#00A651}.ouno-card__chosen--B{background:#0072CE}.ouno-card__chosen--J{background:#FFD100}',
         '.ouno-idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem;padding:1.2rem;text-align:center}',
         '.ouno-offline__badge{font-size:.78rem;font-weight:800;letter-spacing:.04em;padding:.2rem .7rem;border-radius:999px;background:#E31C23;color:#fff}',
@@ -1571,40 +1620,57 @@
         '.ouno-panel--offline .ouno-head__badge{background:#7f1d1d}',
         '.ouno-idle__logo{font-size:clamp(2.4rem,8vw,4.4rem);font-weight:900;letter-spacing:.12em;color:#FFD100;-webkit-text-stroke:3px #111;paint-order:stroke fill;text-shadow:4px 4px 0 #111}',
         '.ouno-table{flex:1;min-height:0;display:flex;flex-direction:column}',
-        '.ouno-opps{display:flex;gap:.55rem;overflow-x:auto;padding:.55rem .7rem .2rem;flex:0 0 auto}',
-        '.ouno-opp{min-width:7.5rem;padding:.35rem .45rem;border-radius:12px;background:rgba(0,0,0,.18);border:1px solid rgba(255,255,255,.08)}',
+        '.ouno-arena{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}',
+        '.ouno-opps{position:absolute;inset:0;z-index:3;pointer-events:none}',
+        '.ouno-opp{position:absolute;pointer-events:auto;min-width:7.8rem;max-width:11rem;padding:.4rem .5rem .45rem;border-radius:14px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.12);text-align:center}',
+        '.ouno-opp--top{top:.4rem;left:50%;transform:translateX(-50%)}',
+        '.ouno-opp--left{left:.4rem;top:46%;transform:translateY(-50%)}',
+        '.ouno-opp--right{right:.4rem;top:46%;transform:translateY(-50%)}',
+        '.ouno-opp--tl{top:.4rem;left:18%}',
+        '.ouno-opp--tr{top:.4rem;right:18%}',
         '.ouno-opp--turn{border-color:#facc15;box-shadow:0 0 0 1px #facc15}',
         '.ouno-opp--uno{background:rgba(185,28,28,.35)}',
         '.ouno-opp--ai{border-color:#60a5fa}',
         '.ouno-chip--ai{background:rgba(96,165,250,.28)}',
         '.ouno-chip--ready{box-shadow:0 0 0 1px #86efac}',
-        '.ouno-opp__name{display:flex;justify-content:space-between;gap:.4rem;font-weight:800;font-size:.75rem;margin-bottom:.25rem}',
-        '.ouno-opp__cards{display:flex;align-items:center;min-height:42px}',
-        '.ouno-opp__cards .ouno-card{margin-left:-16px}',
+        '.ouno-opp__name{display:flex;justify-content:center;align-items:center;gap:.35rem;font-weight:800;font-size:.82rem;margin-bottom:.1rem}',
+        '.ouno-opp__count{font-size:1.55rem;font-weight:900;line-height:1;color:#FFD100;margin:.1rem 0 .3rem}',
+        '.ouno-opp__count small{font-size:.72rem;font-weight:800;color:#f8fafc;opacity:.85}',
+        '.ouno-opp__cards{display:flex;align-items:center;justify-content:center;min-height:58px}',
+        '.ouno-opp .ouno-card{--cw:40px;--ch:60px;border-width:2px;border-radius:8px}',
+        '.ouno-panel--large .ouno-opp .ouno-card{--cw:48px;--ch:72px}',
+        '.ouno-opp__cards .ouno-card{margin-left:-22px}',
         '.ouno-opp__cards .ouno-card:first-child{margin-left:0}',
-        '.ouno-felt{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7rem;padding:.4rem .7rem;background:radial-gradient(ellipse at center,rgba(255,255,255,.06),transparent 60%)}',
+        '.ouno-felt{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7rem;padding:1rem .8rem;box-sizing:border-box;background:radial-gradient(ellipse at center,rgba(255,255,255,.06),transparent 60%)}',
+        '.ouno-arena--1 .ouno-felt{padding-top:7.4rem}',
+        '.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:8.4rem;padding-right:8.4rem}',
+        '.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-top:7.2rem}',
         '.ouno-piles{display:flex;gap:1.4rem;align-items:flex-end}',
         '.ouno-pile{display:flex;flex-direction:column;align-items:center;gap:.35rem}',
         '.ouno-pile__label{font-size:.72rem;font-weight:800;letter-spacing:.04em;opacity:.85}',
         '.ouno-status{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap;justify-content:center;font-weight:700}',
         '.ouno-color{padding:.12rem .5rem;border-radius:999px;font-size:.72rem;font-weight:800}',
         '.ouno-color--R{background:#E31C23}.ouno-color--V{background:#00A651}.ouno-color--B{background:#0072CE}.ouno-color--J{background:#FFD100;color:#111}',
-        '.ouno-handwrap{flex:0 0 auto;padding:.35rem .55rem .7rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.22))}',
-        '.ouno-hand__label{font-size:.72rem;font-weight:800;opacity:.85;margin:0 0 .25rem .2rem}',
-        '.ouno-hand{display:flex;align-items:flex-end;overflow-x:auto;padding:.55rem .2rem .2rem;min-height:110px}',
-        '.ouno-hand .ouno-card{margin-left:-22px;transition:transform .12s ease}',
+        '.ouno-handwrap{flex:0 0 auto;padding:.35rem .7rem .75rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.22));display:flex;flex-direction:column;align-items:center}',
+        '.ouno-hand__label{font-size:.8rem;font-weight:800;opacity:.9;margin:0 0 .3rem;text-align:center}',
+        '.ouno-hand{display:flex;align-items:flex-end;justify-content:safe center;overflow-x:auto;width:100%;padding:.7rem .4rem .25rem;min-height:148px;box-sizing:border-box}',
+        '.ouno-hand .ouno-card{--cw:82px;--ch:122px;margin-left:-12px;transition:transform .12s ease}',
+        '.ouno-panel--large .ouno-hand .ouno-card{--cw:98px;--ch:146px}',
         '.ouno-hand .ouno-card:first-child{margin-left:0}',
-        '.ouno-hand .ouno-card:hover{transform:translateY(-12px);z-index:2}',
-        '.ouno-panel--large .ouno-hand{min-height:132px}',
+        '.ouno-hand .ouno-card:hover{transform:translateY(-14px);z-index:2}',
+        '.ouno-panel--large .ouno-hand{min-height:172px}',
         '.ouno-btn{border:0;border-radius:10px;padding:.45rem .8rem;cursor:pointer;background:#facc15;color:#1c1917;font-weight:800}',
         '.ouno-btn.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35)}',
         '.ouno-btn--on{background:#facc15;color:#1c1917;border-color:#facc15}',
         '.ouno-row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
         '.ouno-chips{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:center}',
         '.ouno-chip{background:rgba(255,255,255,.12);border-radius:999px;padding:.2rem .55rem;font-weight:700}',
-        '.ouno-pick{background:rgba(0,0,0,.28);border-radius:14px;padding:.6rem .75rem;text-align:center}',
-        '.ouno-pick__row{display:flex;gap:.4rem;flex-wrap:wrap;justify-content:center}',
-        '.ouno-pick__btn{border:0;border-radius:10px;min-width:5.4rem;padding:.5rem .6rem;font-weight:800;color:#fff;cursor:pointer}',
+        '.ouno-pick{background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.16);border-radius:16px;padding:.7rem .85rem;text-align:center}',
+        '.ouno-pick p{margin:0 0 .45rem;font-weight:900}',
+        '.ouno-pick__row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
+        '.ouno-pick__btn{border:0;border-radius:12px;min-width:5.6rem;padding:.55rem .65rem;font-weight:800;color:#fff;cursor:pointer;display:inline-flex;flex-direction:column;align-items:center;gap:.28rem}',
+        '.ouno-pick__btn i{width:1.7rem;height:1.7rem;border-radius:50%;box-shadow:0 0 0 2px rgba(255,255,255,.8);background:currentColor}',
+        '.ouno-pick__btn--R i{background:#fff}.ouno-pick__btn--V i{background:#fff}.ouno-pick__btn--B i{background:#fff}.ouno-pick__btn--J i{background:#111}',
         '.ouno-pick__btn--R{background:#E31C23}.ouno-pick__btn--V{background:#00A651}.ouno-pick__btn--B{background:#0072CE}.ouno-pick__btn--J{background:#FFD100;color:#111}',
         '.ouno-more{font-weight:800;opacity:.8;padding:0 .3rem}',
         '.ouno-win{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:#111827;border:2px solid #facc15;border-radius:14px;padding:.7rem 1rem;font-weight:900}',
@@ -1627,6 +1693,7 @@
         '.ouno-drawfx__card{position:absolute;width:42px;height:62px;border-radius:8px;border:2px solid #fff;background:repeating-linear-gradient(135deg,#111 0 8px,#1f2937 8px 16px);box-shadow:0 6px 14px rgba(0,0,0,.35);animation:ouno-drawfly .72s ease forwards}',
         '@keyframes ouno-drawfly{0%{transform:translate(0,0) rotate(-10deg) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(14deg) scale(.72);opacity:.2}}',
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
+        '@media (max-width:720px){.ouno-hand .ouno-card{--cw:70px;--ch:104px;margin-left:-16px}.ouno-hand{min-height:128px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}}',
         '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label{transition:none;animation:none;transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}}'
       ].join('');
     }
