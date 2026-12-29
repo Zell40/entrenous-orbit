@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=7"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=8"
 ]
 ```
 
@@ -36,7 +36,8 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 | `uno` / `win` / `game_end` | temps forts |
 
 Commandes Orbit : `uno`, `rejoindre`, `solo`, `play`, `draw`, `pass`, `color`, `sync`.
-Si un seul humain est inscrit, le bot ajoute un joueur **IA**. `solo` / **Lancer contre l’IA** démarre tout de suite, sans attendre la fin du chrono.
+Si un seul humain est inscrit, le bot ajoute un joueur **IA**. Le bouton **Lancer contre l’IA** n’apparaît qu’une fois la session lancée : il démarre tout de suite, sans attendre la fin du chrono.
+Quand un joueur pioche, des cartes volent de la pioche vers sa main.
 Si le bot Uno n’est pas dans le salon, la table affiche **Bot absent** et les commandes de jeu sont bloquées jusqu’à son retour.
 
 ## Développement local (WSL)
