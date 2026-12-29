@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 26;
+  var UNO_VER = 27;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1597,7 +1597,7 @@
               en: 'Shall we play?'
             })) + '</p>') +
           '<div class="ouno-row">' +
-          '<button type="button" class="ouno-btn" data-act="start">' +
+          '<button type="button" class="ouno-btn ouno-btn--start" data-act="start">' +
             escHtml(pick({ fr: 'Lancer une partie de UNO', en: 'Start a UNO game' })) + '</button>' +
           '</div></div>';
       }
@@ -1883,7 +1883,11 @@
         '.ouno-btn--pass{font-size:1.05rem;padding:.62rem 1.2rem;border-radius:999px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35);animation:ouno-pass 1.05s ease-in-out infinite}',
         '.ouno-btn--pass:hover,.ouno-btn--pass:focus-visible{background:#fff3a3;outline:none}',
         '.ouno-btn--pass-quiet{padding:.32rem .7rem;font-size:.86rem;font-weight:700}',
+        '.ouno-btn--start{padding:.7rem 1.25rem;font-size:1.02rem;border-radius:999px;border:3px solid #111;background:#FFD100;box-shadow:0 5px 0 #b45309,0 0 0 4px rgba(255,209,0,.28),0 12px 22px rgba(0,0,0,.28);animation:ouno-start 1.2s ease-in-out infinite;transition:transform .16s ease,background .16s ease,box-shadow .16s ease,filter .16s ease}',
+        '.ouno-btn--start:hover,.ouno-btn--start:focus-visible{animation:none;transform:translateY(-4px) scale(1.06);background:#ffe566;filter:brightness(1.04);box-shadow:0 9px 0 #b45309,0 0 0 6px rgba(255,243,163,.72),0 16px 28px rgba(0,0,0,.34);outline:none}',
+        '.ouno-btn--start:active{animation:none;transform:translateY(2px) scale(1.01);box-shadow:0 2px 0 #b45309,0 0 0 3px rgba(255,209,0,.4),0 6px 12px rgba(0,0,0,.28)}',
         '@keyframes ouno-pass{0%,100%{transform:scale(1);box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35)}50%{transform:scale(1.08);box-shadow:0 0 0 10px rgba(255,209,0,.22),0 10px 22px rgba(0,0,0,.4)}}',
+        '@keyframes ouno-start{0%,100%{transform:translateY(0) scale(1);box-shadow:0 5px 0 #b45309,0 0 0 4px rgba(255,209,0,.28),0 12px 22px rgba(0,0,0,.28)}50%{transform:translateY(-3px) scale(1.05);box-shadow:0 8px 0 #b45309,0 0 0 10px rgba(255,209,0,.16),0 16px 26px rgba(0,0,0,.32)}}',
         '.ouno-row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
         '.ouno-chips{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:center}',
         '.ouno-chip{background:rgba(255,255,255,.12);border-radius:999px;padding:.2rem .55rem;font-weight:700}',
@@ -1937,8 +1941,8 @@
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
         '@keyframes ouno-closeup{0%{opacity:0;transform:scale(.55)}16%{opacity:1;transform:scale(1.04)}28%{transform:scale(1)}74%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.94)}}',
         '@media (max-width:720px){.ouno-handwrap{padding-left:.28rem;padding-right:.28rem}.ouno-hand{--ouno-shift:-16px;overflow-x:hidden;padding-left:.2rem;padding-right:.2rem;min-height:128px}.ouno-hand .ouno-card{--cw:70px;--ch:104px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
-        '@media (max-width:720px){.ouno-gagne{font-size:clamp(2.4rem,14vw,3.4rem)}.ouno-again{font-size:1.4rem}.ouno-next{min-height:5.6rem}.ouno-idle--win,.ouno-idle--loss{gap:.55rem;padding:.8rem}.ouno-welcome{height:7.6rem}.ouno-welcome .ouno-card{--cw:58px;--ch:86px;margin-left:-24px}.ouno-idle__ask{font-size:1.35rem}}',
-        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label,.ouno-btn--pass,.ouno-drawfx__show,.ouno-sparkles i,.ouno-gagne{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-btn--pass,.ouno-gagne{transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}.ouno-sparkles i{opacity:.7}}'
+        '@media (max-width:720px){.ouno-gagne{font-size:clamp(2.4rem,14vw,3.4rem)}.ouno-again{font-size:1.4rem}.ouno-next{min-height:5.6rem}.ouno-idle--win,.ouno-idle--loss{gap:.55rem;padding:.8rem}.ouno-welcome{height:7.6rem}.ouno-welcome .ouno-card{--cw:58px;--ch:86px;margin-left:-24px}.ouno-idle__ask{font-size:1.35rem}.ouno-btn--start{font-size:.95rem;padding:.62rem 1rem}}',
+        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label,.ouno-btn--pass,.ouno-btn--start,.ouno-drawfx__show,.ouno-sparkles i,.ouno-gagne{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-btn--pass,.ouno-btn--start,.ouno-gagne{transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}.ouno-sparkles i{opacity:.7}}'
       ].join('');
     }
 
