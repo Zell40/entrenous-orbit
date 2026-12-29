@@ -955,7 +955,7 @@
         '.opins__prop{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border)}',
         '.opins__prop p{margin:0}',
         '.opins__who{color:var(--muted);font-size:.78rem}',
-        '.opins-svc{display:flex;flex-direction:column;gap:.65rem}',
+        '.opins-svc{display:flex;flex-direction:column;gap:.65rem;--opins:#e4572e}',
         '.opins-svc__row{display:flex;align-items:center;justify-content:space-between;gap:.75rem}',
         '.opins-svc__help{margin:0;color:var(--muted);font-size:.82rem;line-height:1.4}',
         '.opins-svc__list{display:flex;flex-direction:column;gap:.4rem}',
@@ -963,9 +963,13 @@
         '.opins-svc__text{flex:1;min-width:0;display:flex;flex-direction:column;gap:.15rem}',
         '.opins-svc__text small{color:var(--muted)}',
         '.opins-svc__form{display:flex;flex-direction:column;gap:.4rem}',
-        '.opins-svc__slots{display:flex;flex-wrap:wrap;gap:4px}',
-        '.opins-svc__pick{margin:0;color:var(--muted);font-size:.78rem;line-height:1.35}',
+        '.opins-svc__slots{display:flex;flex-wrap:wrap;gap:6px}',
+        '.opins-svc__pick{margin:0;color:var(--ink);font-size:.82rem;font-weight:700}',
+        '.opins-svc__slot{display:inline-grid;place-items:center;min-width:2rem;height:2rem;padding:0 8px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--ink);font:inherit;font-weight:750;font-size:.86rem;cursor:pointer}',
+        '.opins-svc__slot.is-on{border-color:#e4572e;background:#fde8e1;color:#9a3412;box-shadow:inset 0 0 0 1px #e4572e}',
+        '.opins-svc__slot.is-used{opacity:.42;cursor:default}',
         '.opins-svc__form textarea{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;padding:.45rem .6rem;resize:vertical}',
+        '.opins-svc__form textarea:focus{outline:none;border-color:var(--accent,#1452cc);box-shadow:inset 0 0 0 1px var(--accent,#1452cc)}',
         '.opins-admin{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:.75rem;padding-top:.65rem;border-top:1px solid var(--border)}',
         '.opins-admin__lab{position:relative;display:inline-flex;align-items:center;gap:.35rem;min-width:0;margin:0;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}',
         '.opins-admin__info{display:inline-grid;place-items:center;width:15px;height:15px;padding:0;border:1px solid currentColor;border-radius:50%;background:transparent;color:var(--muted);font:italic 750 .68rem/1 Georgia,serif;letter-spacing:0;text-transform:none;cursor:pointer}',
@@ -1228,18 +1232,15 @@
           setEditing('');
         }}>
           <p class="opins-svc__pick">${editing
-            ? pick({ fr: 'Modification de l’emplacement ' + editing + '.', en: 'Editing slot ' + editing + '.' })
-            : pick({
-              fr: 'Emplacement libre pour le nouveau sujet. Le salon en accepte ' + maxPins() + '. Le numéro choisi est celui où le sujet sera rangé.',
-              en: 'Free slot for the new topic. The channel holds ' + maxPins() + '. The chosen number is where the topic is stored.',
-            })}</p>
-          <div class="opins-svc__slots">${(editing ? [editing] : free).map(function (n) {
-            return html`<button type="button" class=${'opins__slotpick' + (writeSlot === n ? ' is-on' : '')} key=${n} aria-label=${pick({ fr: 'Emplacement ' + n, en: 'Slot ' + n })} title=${pick({ fr: 'Emplacement ' + n, en: 'Slot ' + n })} onClick=${function () { if (!editing) setSlot(n); }}>${n}</button>`;
+            ? pick({ fr: 'Emplacement ' + editing, en: 'Slot ' + editing })
+            : pick({ fr: 'Emplacement', en: 'Slot' })}</p>
+          <div class="opins-svc__slots">${(editing ? [editing] : free.concat(Object.keys(used))).sort(function (a, b) { return Number(a) - Number(b); }).map(function (n) {
+            var taken = !editing && !!used[n];
+            var label = taken
+              ? pick({ fr: 'Emplacement ' + n + ', occupé', en: 'Slot ' + n + ', taken' })
+              : pick({ fr: 'Emplacement ' + n, en: 'Slot ' + n });
+            return html`<button type="button" class=${'opins-svc__slot' + (writeSlot === n ? ' is-on' : '') + (taken ? ' is-used' : '')} key=${n} disabled=${taken} aria-pressed=${writeSlot === n} aria-label=${label} title=${label} onClick=${function () { if (!editing && !taken) setSlot(n); }}>${n}</button>`;
           })}</div>
-          ${editing ? null : html`<p class="opins-svc__pick">${pick({
-            fr: 'Le nouveau sujet sera publié dans l’emplacement ' + writeSlot + '.',
-            en: 'The new topic will be published in slot ' + writeSlot + '.',
-          })}</p>`}
           <textarea rows="2" maxlength=${MAXTEXT} value=${draft} placeholder=${editing ? pick({ fr: 'Modifier le sujet', en: 'Edit the topic' }) : pick({ fr: 'Nouveau sujet', en: 'New topic' })} onInput=${function (event) { setDraft(event.target.value); }} />
           <button type="submit" class="ocs-btn ocs-btn--primary" disabled=${!(draft.trim() && bytes <= MAXTEXT)}>${editing ? pick({ fr: 'Enregistrer', en: 'Save' }) : pick({ fr: 'Publier', en: 'Publish' })}</button>
         </form>` : html`<p class="opins__hint">${pick({ fr: 'Tous les emplacements sont pris.', en: 'Every slot is taken.' })}</p>`}
