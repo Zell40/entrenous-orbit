@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 4;
+  var UNO_VER = 6;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -97,9 +97,9 @@
 
     function isUnoChannel(orbit, channelKey) {
       if (!channelKey) return false;
-      var name = resolveChannelName(orbit, channelKey);
+      var name = String(resolveChannelName(orbit, channelKey) || '').trim();
+      if (!isChannelName(name)) return false;
       var n = normChan(name);
-      if (!isChannelName(n) && !isChannelName(name)) return false;
       if (/uno/i.test(n)) return true;
       var c = cfg(orbit);
       if (c.channelsAll) return true;
@@ -1097,6 +1097,7 @@
         '.ouno-toast{flex:1;min-width:0;opacity:.92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.ouno-clock{font-variant-numeric:tabular-nums;background:#052e16;border:1px solid #facc15;border-radius:999px;padding:.15rem .55rem;color:#fde68a;flex:0 0 auto}',
         '.ouno-count{display:flex;align-items:baseline;justify-content:center;gap:.2rem;min-width:7.2rem;padding:.25rem 1.05rem .15rem;border-radius:20px;background:#052e16;border:3px solid #FFD100;box-shadow:0 0 0 5px rgba(255,209,0,.16),0 12px 28px rgba(0,0,0,.28)}',
+        '.ouno-count[hidden]{display:none!important}',
         '.ouno-count__num{font-size:clamp(3rem,10vw,4.8rem);font-weight:900;line-height:.95;color:#FFD100;font-variant-numeric:tabular-nums;-webkit-text-stroke:2px #111;paint-order:stroke fill;text-shadow:3px 3px 0 #111}',
         '.ouno-count__unit{font-size:1.15rem;font-weight:900;color:#fde68a}',
         '.ouno-count--tick .ouno-count__num{animation:ouno-tick .42s ease}',
@@ -1368,6 +1369,9 @@
           return;
         }
         paintCountdown(root, left);
+        if ((game.phase === 'join' || game.phase === 'cycle') && !left) {
+          requestSync(orbit, buf);
+        }
       }, 250);
 
       orbit.addCommand('uno', {
