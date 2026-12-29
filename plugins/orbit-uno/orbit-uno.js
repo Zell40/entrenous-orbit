@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 3;
+  var UNO_VER = 4;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -484,6 +484,36 @@
       return Math.max(0, Math.ceil((game.deadline - Date.now()) / 1000));
     }
 
+    function countHtml(left) {
+      if (!left) return '';
+      return '<div class="ouno-count' + (left <= 10 ? ' ouno-count--hot' : '') + '" data-left="' + left + '">' +
+        '<span class="ouno-count__num">' + left + '</span>' +
+        '<span class="ouno-count__unit">s</span></div>';
+    }
+
+    function paintCountdown(root, left) {
+      if (!root) return;
+      var label = left ? left + 's' : '';
+      var head = root.querySelector('.ouno-clock');
+      if (head) {
+        head.textContent = label;
+        head.hidden = !left;
+      }
+      var box = root.querySelector('.ouno-count');
+      if (!box) return;
+      box.hidden = !left;
+      var num = box.querySelector('.ouno-count__num');
+      if (num) num.textContent = left ? String(left) : '';
+      var prev = box.getAttribute('data-left');
+      if (left && prev !== String(left)) {
+        box.setAttribute('data-left', String(left));
+        box.classList.remove('ouno-count--tick');
+        void box.offsetWidth;
+        box.classList.add('ouno-count--tick');
+      }
+      box.classList.toggle('ouno-count--hot', left > 0 && left <= 10);
+    }
+
     function applyTable(channel, tags, ev) {
       var mode = tagVal(tags, '+mode') || getChannelState(channel).mode || 'idle';
       var left = Number(tagVal(tags, '+left') || 0);
@@ -862,7 +892,7 @@
           '<ul class="ouno-modal__list">' +
           '<li><b>Lancer</b> — bouton ou <code>!uno</code></li>' +
           '<li><b>Rejoindre</b> — pendant le délai d’inscription</li>' +
-          '<li><b>Jouer contre l’IA</b> — si tu es seul, bouton ou <code>solo</code></li>' +
+          '<li><b>Lancer contre l’IA</b> — si tu es seul, démarre tout de suite sans attendre la fin du chrono</li>' +
           '<li><b>Jouer</b> — clique une carte de ta main, ou <code>j R5</code></li>' +
           '<li><b>Piocher / Passer</b> — pile de pioche, puis Passer si besoin</li>' +
           '<li><b>Couleur</b> — après un joker, choisis Rouge / Vert / Bleu / Jaune</li>' +
@@ -919,7 +949,7 @@
           '<button type="button" class="ouno-btn" data-act="start">' +
             escHtml(pick({ fr: 'Lancer une session', en: 'Start session' })) + '</button>' +
           '<button type="button" class="ouno-btn ghost" data-act="solo">' +
-            escHtml(pick({ fr: 'Jouer contre l’IA', en: 'Play vs AI' })) + '</button>' +
+            escHtml(pick({ fr: 'Lancer contre l’IA', en: 'Start vs AI' })) + '</button>' +
           '</div></div>';
       }
 
@@ -930,21 +960,21 @@
         var canSolo = game.phase === 'join' && humanCount(game) <= 1;
         return '<div class="ouno-idle">' +
           '<div class="ouno-idle__logo">UNO</div>' +
+          countHtml(left) +
           '<p>' + escHtml(game.phase === 'join'
             ? pick({ fr: 'Inscriptions ouvertes', en: 'Join window open' })
-            : pick({ fr: 'Prochaine manche', en: 'Next round' })) +
-            (left ? ' · <b>' + left + 's</b>' : '') + '</p>' +
+            : pick({ fr: 'Prochaine manche', en: 'Next round' })) + '</p>' +
           '<div class="ouno-chips">' + (names || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
           (game.phase === 'join'
             ? '<div class="ouno-row">' +
-              '<button type="button" class="ouno-btn" data-act="join">' +
+              '<button type="button" class="ouno-btn' + (canSolo && inGame ? ' ghost' : '') + '" data-act="join">' +
               escHtml(inGame
                 ? pick({ fr: 'Tu es inscrit', en: 'You are in' })
                 : pick({ fr: 'Rejoindre la partie', en: 'Join game' })) +
               '</button>' +
               (canSolo
-                ? '<button type="button" class="ouno-btn ghost" data-act="solo">' +
-                  escHtml(pick({ fr: 'Jouer contre l’IA', en: 'Play vs AI' })) + '</button>'
+                ? '<button type="button" class="ouno-btn' + (inGame ? '' : ' ghost') + '" data-act="solo">' +
+                  escHtml(pick({ fr: 'Lancer contre l’IA', en: 'Start vs AI' })) + '</button>'
                 : '') +
               '</div>'
             : '') +
@@ -1066,6 +1096,14 @@
         '.ouno-head__btn svg{width:18px;height:18px;display:block}',
         '.ouno-toast{flex:1;min-width:0;opacity:.92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.ouno-clock{font-variant-numeric:tabular-nums;background:#052e16;border:1px solid #facc15;border-radius:999px;padding:.15rem .55rem;color:#fde68a;flex:0 0 auto}',
+        '.ouno-count{display:flex;align-items:baseline;justify-content:center;gap:.2rem;min-width:7.2rem;padding:.25rem 1.05rem .15rem;border-radius:20px;background:#052e16;border:3px solid #FFD100;box-shadow:0 0 0 5px rgba(255,209,0,.16),0 12px 28px rgba(0,0,0,.28)}',
+        '.ouno-count__num{font-size:clamp(3rem,10vw,4.8rem);font-weight:900;line-height:.95;color:#FFD100;font-variant-numeric:tabular-nums;-webkit-text-stroke:2px #111;paint-order:stroke fill;text-shadow:3px 3px 0 #111}',
+        '.ouno-count__unit{font-size:1.15rem;font-weight:900;color:#fde68a}',
+        '.ouno-count--tick .ouno-count__num{animation:ouno-tick .42s ease}',
+        '.ouno-count--hot{border-color:#E31C23;box-shadow:0 0 0 5px rgba(227,28,35,.22),0 12px 28px rgba(0,0,0,.28);animation:ouno-hot 1s ease-in-out infinite}',
+        '.ouno-count--hot .ouno-count__num{color:#fff}',
+        '@keyframes ouno-tick{0%{transform:scale(1.22);color:#fff}100%{transform:scale(1)}}',
+        '@keyframes ouno-hot{0%,100%{transform:scale(1)}50%{transform:scale(1.045)}}',
         '.ouno-stage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:hidden}',
         '.ouno-panel--large .ouno-card{--cw:78px;--ch:116px}',
         '.ouno-card{--cw:64px;--ch:96px;position:relative;width:var(--cw);height:var(--ch);border-radius:11px;border:3px solid #fff;box-shadow:0 5px 12px rgba(0,0,0,.32);display:inline-flex;align-items:center;justify-content:center;padding:0;cursor:default;flex:0 0 auto;background:#111;color:#fff;overflow:hidden}',
@@ -1150,7 +1188,7 @@
         '.ouno-fx[hidden]{display:none!important}',
         '.ouno-fx__card{background:#E31C23;color:#FFD100;font-weight:900;font-size:clamp(2.4rem,10vw,5rem);letter-spacing:.08em;padding:.4rem 1.1rem;border-radius:18px;transform:rotate(-8deg);box-shadow:0 18px 40px rgba(0,0,0,.35);text-align:center;-webkit-text-stroke:2px #111}',
         '.ouno-fx__card small{display:block;font-size:.9rem;color:#111;letter-spacing:0}',
-        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play{transition:none;transform:none}}'
+        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot{transition:none;animation:none;transform:none}}'
       ].join('');
     }
 
@@ -1220,7 +1258,11 @@
         }
         if (act === 'start') { sendCmd(orbit, buffer, 'uno'); return; }
         if (act === 'join') { sendCmd(orbit, buffer, 'rejoindre'); return; }
-        if (act === 'solo') { sendCmd(orbit, buffer, 'solo'); return; }
+        if (act === 'solo') {
+          patchChannel(buffer, { toast: pick({ fr: 'Lancement contre l’IA…', en: 'Starting vs AI…' }) });
+          sendCmd(orbit, buffer, 'solo');
+          return;
+        }
         if (act === 'draw') { sendCmd(orbit, buffer, 'draw'); return; }
         if (act === 'pass') { sendCmd(orbit, buffer, 'pass'); return; }
         if (act === 'play') {
@@ -1319,14 +1361,13 @@
         if (!root || root.hidden) return;
         var buf = orbit.state.active();
         if (!buf || !isUnoChannel(orbit, buf)) return;
-        var left = remainingOf(getChannelState(buf));
-        var clock = root.querySelector('.ouno-clock');
-        if (clock) {
-          clock.textContent = left ? left + 's' : '';
-          clock.hidden = !left;
+        var game = getChannelState(buf);
+        var left = remainingOf(game);
+        if ((game.phase === 'join' || game.phase === 'cycle') && left && !root.querySelector('.ouno-count')) {
+          syncDom();
           return;
         }
-        if (left) syncDom();
+        paintCountdown(root, left);
       }, 250);
 
       orbit.addCommand('uno', {
