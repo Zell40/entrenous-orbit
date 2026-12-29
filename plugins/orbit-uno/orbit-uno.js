@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 9;
+  var UNO_VER = 10;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -513,6 +513,9 @@
         records: [],
         tries: 0,
         triesMax: 0,
+        nextRound: false,
+        waitMore: false,
+        ready: [],
         block: '',
         endWhy: '',
         updatedAt: 0
@@ -667,21 +670,24 @@
         deadline: left > 0 ? Date.now() + left * 1000 : 0,
         tries: Number(tagVal(tags, '+tries') || 0),
         triesMax: Number(tagVal(tags, '+triesmax') || 0),
+        nextRound: tagVal(tags, '+next') === '1',
+        waitMore: tagVal(tags, '+wait') === '1',
+        ready: parseOrder(tagVal(tags, '+ready')),
         block: '',
-        winner: phase === 'cycle' ? (prev.winner || '') : '',
-        points: phase === 'cycle' ? (prev.points || 0) : 0,
-        base: phase === 'cycle' ? (prev.base || 0) : 0,
-        cards: phase === 'cycle' ? (prev.cards || 0) : 0,
-        bonus: phase === 'cycle' ? (prev.bonus || 0) : 0,
-        elapsed: phase === 'cycle' ? (prev.elapsed || 0) : 0,
-        records: phase === 'cycle' ? (prev.records || []) : [],
-        playedRound: phase === 'cycle' ? (prev.playedRound || prev.played || 0) : 0,
+        winner: (phase === 'cycle' || phase === 'join') ? (prev.winner || '') : '',
+        points: (phase === 'cycle' || phase === 'join') ? (prev.points || 0) : 0,
+        base: (phase === 'cycle' || phase === 'join') ? (prev.base || 0) : 0,
+        cards: (phase === 'cycle' || phase === 'join') ? (prev.cards || 0) : 0,
+        bonus: (phase === 'cycle' || phase === 'join') ? (prev.bonus || 0) : 0,
+        elapsed: (phase === 'cycle' || phase === 'join') ? (prev.elapsed || 0) : 0,
+        records: (phase === 'cycle' || phase === 'join') ? (prev.records || []) : [],
+        playedRound: (phase === 'cycle' || phase === 'join') ? (prev.playedRound || prev.played || 0) : 0,
         toast: cycleToast(phase, prev, tagVal(tags, '+turn'), tagVal(tags, '+paused') === '1', parseOrder(tagVal(tags, '+bots')), Number(tagVal(tags, '+tries') || 0), Number(tagVal(tags, '+triesmax') || 0))
       });
     }
 
     function cycleToast(phase, prev, turn, paused, bots, tries, triesMax) {
-      if (phase === 'cycle' && prev && prev.winner) {
+      if ((phase === 'cycle' || phase === 'join') && prev && prev.winner) {
         return prev.winner + pick({ fr: ' gagne ', en: ' wins ' }) + (prev.points || 0) + ' pts';
       }
       if (phase === 'cycle' && tries > 0) {
@@ -1041,6 +1047,8 @@
       var fallback = {
         uno: '!uno',
         rejoindre: 'rejoindre',
+        pret: 'pret',
+        attendre: 'attendre',
         solo: 'solo',
         play: 'j ' + (arg || ''),
         draw: 'pi',
@@ -1113,6 +1121,46 @@
       return order.filter(function (n) { return !isAiNick(game, n); }).length;
     }
 
+    function lobbyText(game, canSolo, inGame) {
+      if (game.phase !== 'join') {
+        return pick({
+          fr: game.winner ? 'Prochaine manche' : (game.tries ? 'Aucun joueur. Prochaine partie' : 'Prochaine manche'),
+          en: game.winner ? 'Next round' : (game.tries ? 'Nobody joined. Next game' : 'Next round')
+        });
+      }
+      if (!game.nextRound) {
+        return pick({
+          fr: canSolo
+            ? 'Tu as le temps du chrono pour rejoindre. Tu peux aussi lancer contre l’IA sans attendre.'
+            : 'Tu as le temps du chrono pour rejoindre la partie.',
+          en: canSolo
+            ? 'Join before the timer ends. You can also start vs AI without waiting.'
+            : 'Join before the timer ends.'
+        });
+      }
+      if (!inGame) {
+        return pick({
+          fr: 'Les joueurs de la manche précédente restent inscrits. Tu peux t’inscrire pour la suivante.',
+          en: 'Players from the previous round stay signed up. You can join the next one.'
+        });
+      }
+      var humans = (game.order || []).filter(function (n) { return !isAiNick(game, n); });
+      if (humans.length <= 1) {
+        return pick({
+          fr: game.waitMore
+            ? 'Tu attends d’autres joueurs. La manche part à la fin du chrono.'
+            : 'Tu restes inscrit. Rejoue contre l’IA, ou attends d’autres joueurs.',
+          en: game.waitMore
+            ? 'You are waiting for other players. The round starts when the timer ends.'
+            : 'You stay signed up. Play the AI again, or wait for other players.'
+        });
+      }
+      return pick({
+        fr: 'Vous restez inscrits. La manche part à la fin du chrono, ou plus tôt si tout le monde est prêt.',
+        en: 'You stay signed up. The round starts when the timer ends, or sooner if everyone is ready.'
+      });
+    }
+
     function canForceAi(orbit, game) {
       if (!game || game.phase !== 'join') return false;
       var humans = ((game && game.order) || []).filter(function (n) { return !isAiNick(game, n); });
@@ -1125,11 +1173,59 @@
       return /^ia\d*$/i.test(String(nick || '')) ? '' : ' <b>IA</b>';
     }
 
+    function isReady(game, nick) {
+      var want = String(nick || '').toLowerCase();
+      return ((game && game.ready) || []).some(function (n) {
+        return String(n).toLowerCase() === want;
+      });
+    }
+
     function nickChip(game, nick) {
-      return '<span class="ouno-chip' + (isAiNick(game, nick) ? ' ouno-chip--ai' : '') + '">' +
+      return '<span class="ouno-chip' + (isAiNick(game, nick) ? ' ouno-chip--ai' : '') + (isReady(game, nick) ? ' ouno-chip--ready' : '') + '">' +
         escHtml(nick) +
         (isAiNick(game, nick) ? aiBadge(nick) : '') +
+        (isReady(game, nick) ? ' ✓' : '') +
         '</span>';
+    }
+
+    function lobbyActions(orbit, game, inGame) {
+      var me = myNick(orbit);
+      var humans = ((game && game.order) || []).filter(function (n) { return !isAiNick(game, n); });
+      if (!game.nextRound) {
+        var canSolo = canForceAi(orbit, game);
+        return '<div class="ouno-row">' +
+          '<button type="button" class="ouno-btn' + (canSolo && inGame ? ' ghost' : '') + '" data-act="join">' +
+          escHtml(inGame
+            ? pick({ fr: 'Tu es inscrit', en: 'You are in' })
+            : pick({ fr: 'Rejoindre la partie', en: 'Join game' })) +
+          '</button>' +
+          (canSolo
+            ? '<button type="button" class="ouno-btn' + (inGame ? '' : ' ghost') + '" data-act="solo">' +
+              escHtml(pick({ fr: 'Lancer contre l’IA', en: 'Start vs AI' })) + '</button>'
+            : '') +
+          '</div>';
+      }
+      if (!inGame) {
+        return '<div class="ouno-row">' +
+          '<button type="button" class="ouno-btn" data-act="join">' +
+          escHtml(pick({ fr: 'S’inscrire pour la prochaine manche', en: 'Sign up for the next round' })) +
+          '</button></div>';
+      }
+      if (humans.length <= 1) {
+        return '<div class="ouno-row">' +
+          '<button type="button" class="ouno-btn" data-act="solo">' +
+          escHtml(pick({ fr: 'Rejouer contre l’IA', en: 'Play AI again' })) + '</button>' +
+          (game.waitMore ? '' : '<button type="button" class="ouno-btn ghost" data-act="wait">' +
+            escHtml(pick({ fr: 'Attendre d’autres joueurs', en: 'Wait for other players' })) + '</button>') +
+          '</div>';
+      }
+      var ready = isReady(game, me);
+      return '<div class="ouno-row">' +
+        '<button type="button" class="ouno-btn' + (ready ? ' ghost' : '') + '" data-act="ready">' +
+        escHtml(ready
+          ? pick({ fr: 'Tu es prêt', en: 'You are ready' })
+          : pick({ fr: 'Je suis prêt', en: 'I am ready' })) +
+        '</button></div>';
     }
 
     function formatPlayTime(sec) {
@@ -1218,7 +1314,8 @@
         body = '<h3>' + escHtml(pick({ fr: 'Aide Uno', en: 'Uno help' })) + '</h3>' +
           '<ul class="ouno-modal__list">' +
           '<li><b>Lancer</b> — bouton ou <code>!uno</code></li>' +
-          '<li><b>Rejoindre</b> — pendant le délai d’inscription</li>' +
+          '<li><b>Rejoindre</b> — pendant l’inscription, y compris pour la manche suivante</li>' +
+          '<li><b>Je suis prêt</b> — la manche suivante part dès que tout le monde l’est</li>' +
           '<li><b>Lancer contre l’IA</b> — une fois la session lancée, si tu es seul, démarre tout de suite sans attendre la fin du chrono</li>' +
           '<li><b>Jouer</b> — clique une carte de ta main, ou <code>j R5</code></li>' +
           '<li><b>Piocher / Passer</b> — pile de pioche, puis Passer si besoin</li>' +
@@ -1292,35 +1389,11 @@
         return '<div class="ouno-idle">' +
           '<div class="ouno-idle__logo">UNO</div>' +
           countHtml(left) +
-          (game.phase === 'cycle' ? resultHtml(game) : '') +
-          '<p>' + escHtml(game.phase === 'join'
-            ? pick({
-              fr: canSolo
-                ? 'Tu as le temps du chrono pour rejoindre. Tu peux aussi lancer contre l’IA sans attendre.'
-                : 'Tu as le temps du chrono pour rejoindre la partie.',
-              en: canSolo
-                ? 'Join before the timer ends. You can also start vs AI without waiting.'
-                : 'Join before the timer ends.'
-            })
-            : pick({
-              fr: game.winner ? 'Prochaine manche' : (game.tries ? 'Aucun joueur. Prochaine partie' : 'Prochaine manche'),
-              en: game.winner ? 'Next round' : (game.tries ? 'Nobody joined. Next game' : 'Next round')
-            })) + '</p>' +
+          ((game.phase === 'cycle' || game.nextRound) ? resultHtml(game) : '') +
+          '<p>' + escHtml(lobbyText(game, canSolo, inGame)) + '</p>' +
           relaunchHtml(game) +
           '<div class="ouno-chips">' + (names || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
-          (game.phase === 'join'
-            ? '<div class="ouno-row">' +
-              '<button type="button" class="ouno-btn' + (canSolo && inGame ? ' ghost' : '') + '" data-act="join">' +
-              escHtml(inGame
-                ? pick({ fr: 'Tu es inscrit', en: 'You are in' })
-                : pick({ fr: 'Rejoindre la partie', en: 'Join game' })) +
-              '</button>' +
-              (canSolo
-                ? '<button type="button" class="ouno-btn' + (inGame ? '' : ' ghost') + '" data-act="solo">' +
-                  escHtml(pick({ fr: 'Lancer contre l’IA', en: 'Start vs AI' })) + '</button>'
-                : '') +
-              '</div>'
-            : '') +
+          (game.phase === 'join' ? lobbyActions(orbit, game, inGame) : '') +
           '</div>';
       }
 
@@ -1390,6 +1463,12 @@
           '</div>' +
           (game.block
             ? '<div class="ouno-block" role="status">' + escHtml(game.block) + '</div>'
+            : '') +
+          (!inGame
+            ? '<div class="ouno-block" role="status">' + escHtml(pick({
+              fr: 'Manche en cours. Tu pourras t’inscrire pour la suivante dès la fin.',
+              en: 'Round in progress. You can sign up for the next one when it ends.'
+            })) + '</div>'
             : '') +
           picker +
         '</div>' +
@@ -1498,6 +1577,7 @@
         '.ouno-opp--uno{background:rgba(185,28,28,.35)}',
         '.ouno-opp--ai{border-color:#60a5fa}',
         '.ouno-chip--ai{background:rgba(96,165,250,.28)}',
+        '.ouno-chip--ready{box-shadow:0 0 0 1px #86efac}',
         '.ouno-opp__name{display:flex;justify-content:space-between;gap:.4rem;font-weight:800;font-size:.75rem;margin-bottom:.25rem}',
         '.ouno-opp__cards{display:flex;align-items:center;min-height:42px}',
         '.ouno-opp__cards .ouno-card{margin-left:-16px}',
@@ -1632,6 +1712,8 @@
         }
         if (act === 'start') { sendCmd(orbit, buffer, 'uno'); return; }
         if (act === 'join') { sendCmd(orbit, buffer, 'rejoindre'); return; }
+        if (act === 'ready') { sendCmd(orbit, buffer, 'pret'); return; }
+        if (act === 'wait') { sendCmd(orbit, buffer, 'attendre'); return; }
         if (act === 'solo') {
           patchChannel(buffer, { toast: pick({ fr: 'Lancement contre l’IA…', en: 'Starting vs AI…' }) });
           sendCmd(orbit, buffer, 'solo');
