@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 20;
+  var UNO_VER = 21;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1887,7 +1887,7 @@
         '.ouno-drawfx{position:absolute;inset:0;z-index:45;pointer-events:none;overflow:hidden}',
         '.ouno-drawfx__label{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:#111827;color:#FFD100;border:2px solid #FFD100;border-radius:14px;padding:.45rem .8rem;font-weight:900;box-shadow:0 10px 24px rgba(0,0,0,.35);animation:ouno-drawlabel 1.1s ease}',
         '.ouno-drawfx__card{position:absolute;width:42px;height:62px;border-radius:8px;border:2px solid #fff;background:repeating-linear-gradient(135deg,#111 0 8px,#1f2937 8px 16px);box-shadow:0 6px 14px rgba(0,0,0,.35);animation:ouno-drawfly .72s ease forwards}',
-        '.ouno-drawfx--penalty{display:flex;align-items:center;justify-content:center;background:#03120c}',
+        '.ouno-drawfx--penalty{display:flex;align-items:center;justify-content:center;padding-bottom:10vh;background:rgba(3,18,12,.38)}',
         '.ouno-drawfx__show{display:flex;flex-direction:column;align-items:center;gap:.7rem;animation:ouno-closeup 2.1s ease forwards}',
         '.ouno-drawfx__show .ouno-card{--cw:min(38vw,168px);--ch:calc(var(--cw) * 1.48);border-width:5px;border-radius:18px;box-shadow:0 24px 48px rgba(0,0,0,.5)}',
         '.ouno-drawfx__show .ouno-card__oval b{font-size:2.6rem}',
