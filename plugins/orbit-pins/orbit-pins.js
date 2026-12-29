@@ -212,9 +212,10 @@
         return;
       }
       if (ev === 'on' || ev === 'sync') {
+        var wasShown = published[key] === true;
         published[key] = true;
-        pins[key] = {};
-        bump();
+        beginSync(chan);
+        if (!wasShown) bump();
         return;
       }
       if (ev === 'set') {
@@ -222,8 +223,14 @@
         var text = tagVal(tags, '+text');
         if (!slot || !text) return;
         published[key] = true;
-        pinMap(chan)[String(slot)] = { text: text, nick: tagVal(tags, '+nick') };
-        bump();
+        var liveSet = pinMap(chan);
+        var prev = liveSet[String(slot)];
+        var nick = tagVal(tags, '+nick');
+        if (!prev || prev.text !== text || (prev.nick || '') !== (nick || '')) {
+          liveSet[String(slot)] = { text: text, nick: nick };
+          bump();
+        }
+        noteSyncSlot(chan, slot);
         return;
       }
       if (ev === 'del') {
@@ -241,6 +248,7 @@
     function sendPins(chan, rest) {
       if (!chan || !identified()) return;
       queryChan = chan;
+      hidePinsUntil = Date.now() + 10000;
       // cs_pins is ChanServ-only — never a raw ircd verb (that was the 421 + beep).
       orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + rest);
     }
@@ -248,6 +256,7 @@
     function sendText(chan, verb, text) {
       if (!chan || !identified()) return;
       var clean = String(text || '').replace(/[\r\n\t]+/g, ' ').replace(/ +/g, ' ').trim();
+      hidePinsUntil = Date.now() + 10000;
       orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + verb + ' :' + clean);
     }
 
@@ -407,24 +416,27 @@
 
       var listed = body.match(/^(\d+): (.*) \(by (\S+)\)$/i);
       if (listed && chan) {
-        rememberPin(chan, listed[1], listed[2], listed[3]);
-        var live = pinMap(chan);
-        if (published[key]) {
-          if (!live[listed[1]]) live[listed[1]] = { text: listed[2], nick: listed[3] };
-          else if (!live[listed[1]].nick) live[listed[1]].nick = listed[3];
-        }
-        bump();
+        noteListPin(chan, listed[1], listed[2], listed[3]);
         return;
       }
       var row = body.match(/^(\d+) : (.*) \(par (\S+)\)$/);
       if (row && chan) {
-        rememberPin(chan, row[1], row[2], row[3]);
-        if (published[key]) {
-          var liveFr = pinMap(chan);
-          if (!liveFr[row[1]]) liveFr[row[1]] = { text: row[2], nick: row[3] };
-          else if (!liveFr[row[1]].nick) liveFr[row[1]].nick = row[3];
-        }
-        bump();
+        noteListPin(chan, row[1], row[2], row[3]);
+        return;
+      }
+
+      var emptyEn = body.match(/^There are no pinned topics on (\S+)/i);
+      if (emptyEn) {
+        finishEmptyList(emptyEn[1]);
+        return;
+      }
+      var emptyFr = body.match(/^Aucun sujet épinglé sur (\S+)/);
+      if (emptyFr) {
+        finishEmptyList(emptyFr[1]);
+        return;
+      }
+      if (/^\d+ pinned topic/i.test(body) || /^\d+ sujet\(s\) épinglé/i.test(body)) {
+        if (key) cancelListing(key);
         return;
       }
 
@@ -435,16 +447,12 @@
       }
       var statusNow = body.match(/^Pinned topics on (\S+) are (shown|hidden)/i);
       if (statusNow) {
-        pins[norm(statusNow[1])] = {};
-        reserve[norm(statusNow[1])] = {};
-        applyShown(statusNow[1], statusNow[2].toLowerCase() === 'shown');
+        beginListing(statusNow[1], statusNow[2].toLowerCase() === 'shown');
         return;
       }
       var statusFr = body.match(/^Les sujets épinglés de (\S+) sont (affichés|masqués)/);
       if (statusFr) {
-        pins[norm(statusFr[1])] = {};
-        reserve[norm(statusFr[1])] = {};
-        applyShown(statusFr[1], statusFr[2] === 'affichés');
+        beginListing(statusFr[1], statusFr[2] === 'affichés');
         return;
       }
       var toggled = body.match(/^Pinned topics are now (shown|hidden) on (\S+)/i);
@@ -567,6 +575,147 @@
       return false;
     }
 
+    var listing = Object.create(null);
+    var syncing = Object.create(null);
+    var hidePinsUntil = 0;
+
+    function copyPins(map) {
+      var out = Object.create(null);
+      Object.keys(map || {}).forEach(function (slot) {
+        out[slot] = { text: map[slot].text, nick: map[slot].nick || '' };
+      });
+      return out;
+    }
+
+    function samePins(a, b) {
+      var left = Object.keys(a || {}).sort().join(',');
+      var right = Object.keys(b || {}).sort().join(',');
+      if (left !== right) return false;
+      return Object.keys(a || {}).every(function (slot) {
+        return a[slot].text === b[slot].text && (a[slot].nick || '') === (b[slot].nick || '');
+      });
+    }
+
+    function cancelListing(key) {
+      var job = listing[key];
+      if (!job) return;
+      if (job.timer) clearTimeout(job.timer);
+      delete listing[key];
+    }
+
+    function commitListing(key) {
+      var job = listing[key];
+      if (!job) return;
+      if (job.timer) clearTimeout(job.timer);
+      delete listing[key];
+      var next = copyPins(job.pins);
+      var changed = !samePins(reserve[key], next);
+      reserve[key] = next;
+      if (job.shown) {
+        if (!samePins(pins[key], next)) changed = true;
+        pins[key] = copyPins(next);
+      } else if (pins[key] && Object.keys(pins[key]).length) {
+        pins[key] = {};
+        changed = true;
+      }
+      if (published[key] !== !!job.shown) {
+        published[key] = !!job.shown;
+        changed = true;
+      }
+      if (changed) bump();
+    }
+
+    function scheduleListCommit(key) {
+      var job = listing[key];
+      if (!job) return;
+      if (job.timer) clearTimeout(job.timer);
+      job.timer = setTimeout(function () {
+        if (!listing[key]) return;
+        if (listing[key].sawRow || listing[key].empty) commitListing(key);
+        else cancelListing(key);
+      }, 800);
+    }
+
+    /** LIST et STATUS commencent par la même ligne. On garde l’affichage
+     *  jusqu’aux lignes du LIST, pour que la carte ne se vide pas. */
+    function beginListing(chan, shown) {
+      var key = norm(chan);
+      if (!key) return;
+      cancelListing(key);
+      listing[key] = { shown: !!shown, pins: Object.create(null), sawRow: false, empty: false, timer: 0 };
+      if (published[key] !== !!shown) {
+        published[key] = !!shown;
+        bump();
+      }
+      scheduleListCommit(key);
+    }
+
+    function noteListPin(chan, slot, text, nick) {
+      var key = norm(chan);
+      if (!key || !slot) return;
+      if (listing[key]) {
+        listing[key].pins[String(slot)] = { text: text, nick: nick || '' };
+        listing[key].sawRow = true;
+        scheduleListCommit(key);
+        return;
+      }
+      rememberPin(chan, slot, text, nick);
+      if (published[key]) {
+        var live = pinMap(chan);
+        if (!live[String(slot)]) live[String(slot)] = { text: text, nick: nick || '' };
+        else if (!live[String(slot)].nick) live[String(slot)].nick = nick || '';
+      }
+      bump();
+    }
+
+    function finishEmptyList(chan) {
+      var key = norm(chan);
+      if (!key) return;
+      if (!listing[key]) listing[key] = { shown: published[key] !== false, pins: Object.create(null), sawRow: false, empty: true, timer: 0 };
+      listing[key].pins = Object.create(null);
+      listing[key].empty = true;
+      commitListing(key);
+    }
+
+    function beginSync(chan) {
+      var key = norm(chan);
+      if (!key) return;
+      var job = syncing[key] || (syncing[key] = { seen: Object.create(null), timer: 0 });
+      job.seen = Object.create(null);
+      if (job.timer) clearTimeout(job.timer);
+      job.timer = setTimeout(function () { endSync(key); }, 800);
+    }
+
+    function noteSyncSlot(chan, slot) {
+      var key = norm(chan);
+      var job = syncing[key];
+      if (!job || !slot) return;
+      job.seen[String(slot)] = true;
+      if (job.timer) clearTimeout(job.timer);
+      job.timer = setTimeout(function () { endSync(key); }, 800);
+    }
+
+    function endSync(key) {
+      var job = syncing[key];
+      if (!job) return;
+      if (job.timer) clearTimeout(job.timer);
+      delete syncing[key];
+      var live = pins[key] || {};
+      var changed = false;
+      Object.keys(live).forEach(function (slot) {
+        if (job.seen[slot]) return;
+        delete live[slot];
+        changed = true;
+      });
+      if (changed) bump();
+    }
+
+    function pinsReply(text) {
+      var body = plain(text);
+      return /^(Les sujets épinglés|Pinned topics|Aucun sujet épinglé|There are no pinned topics|Aucune proposition|There are no proposals|Proposition \d+|Proposal \d+|\d+ sujet|\d+ pinned topic|\d+ : |\d+: )/i.test(body)
+        || /emplacement|slot must|pinned topic|sujet épinglé|trop long|too long|Vous devez|You need the|You must be identified|Vous devez être identifié/i.test(body);
+    }
+
     var recoverWait = Object.create(null);
     var recoverTries = Object.create(null);
     function scheduleRecover(chan) {
@@ -590,9 +739,17 @@
       queryChan = '';
       published = Object.create(null);
       pins = Object.create(null);
+      reserve = Object.create(null);
       pending = Object.create(null);
       heldPins = [];
       recoverTries = Object.create(null);
+      Object.keys(listing).forEach(cancelListing);
+      Object.keys(syncing).forEach(function (key) {
+        if (syncing[key] && syncing[key].timer) clearTimeout(syncing[key].timer);
+      });
+      listing = Object.create(null);
+      syncing = Object.create(null);
+      hidePinsUntil = 0;
       bump();
     }
 
@@ -622,9 +779,15 @@
       var hero = main.querySelector('.chan-hero');
       var messages = main.querySelector('.messages');
       var anchor = hero && hero.parentNode === main ? hero : null;
-      if (anchor) anchor.insertAdjacentElement('afterend', hostEl);
-      else if (messages && messages.parentNode === main) main.insertBefore(hostEl, messages);
-      else main.appendChild(hostEl);
+      if (anchor) {
+        if (hostEl.parentNode !== main || hostEl.previousElementSibling !== anchor) {
+          anchor.insertAdjacentElement('afterend', hostEl);
+        }
+      } else if (messages && messages.parentNode === main) {
+        if (hostEl.parentNode !== main || hostEl.nextElementSibling !== messages) {
+          main.insertBefore(hostEl, messages);
+        }
+      } else if (hostEl.parentNode !== main) main.appendChild(hostEl);
       return hostEl;
     }
 
@@ -803,6 +966,8 @@
         '.opins-svc__text{flex:1;min-width:0;display:flex;flex-direction:column;gap:.15rem}',
         '.opins-svc__text small{color:var(--muted)}',
         '.opins-svc__form{display:flex;flex-direction:column;gap:.4rem}',
+        '.opins-svc__slots{display:flex;flex-wrap:wrap;gap:4px}',
+        '.opins-svc__pick{margin:0;color:var(--muted);font-size:.78rem;line-height:1.35}',
         '.opins-svc__form textarea{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;padding:.45rem .6rem;resize:vertical}',
         '.opins-admin{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:.75rem;padding-top:.65rem;border-top:1px solid var(--border)}',
         '.opins-admin__lab{position:relative;display:inline-flex;align-items:center;gap:.35rem;min-width:0;margin:0;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}',
@@ -1065,9 +1230,19 @@
           setDraft('');
           setEditing('');
         }}>
-          <div class="opins__slots">${(editing ? [editing] : free).map(function (n) {
-            return html`<button type="button" class=${'opins__slotpick' + (writeSlot === n ? ' is-on' : '')} key=${n} onClick=${function () { if (!editing) setSlot(n); }}>${n}</button>`;
+          <p class="opins-svc__pick">${editing
+            ? pick({ fr: 'Modification de l’emplacement ' + editing + '.', en: 'Editing slot ' + editing + '.' })
+            : pick({
+              fr: 'Emplacement libre pour le nouveau sujet. Le salon en accepte ' + maxPins() + '. Le numéro choisi est celui où le sujet sera rangé.',
+              en: 'Free slot for the new topic. The channel holds ' + maxPins() + '. The chosen number is where the topic is stored.',
+            })}</p>
+          <div class="opins-svc__slots">${(editing ? [editing] : free).map(function (n) {
+            return html`<button type="button" class=${'opins__slotpick' + (writeSlot === n ? ' is-on' : '')} key=${n} aria-label=${pick({ fr: 'Emplacement ' + n, en: 'Slot ' + n })} title=${pick({ fr: 'Emplacement ' + n, en: 'Slot ' + n })} onClick=${function () { if (!editing) setSlot(n); }}>${n}</button>`;
           })}</div>
+          ${editing ? null : html`<p class="opins-svc__pick">${pick({
+            fr: 'Le nouveau sujet sera publié dans l’emplacement ' + writeSlot + '.',
+            en: 'The new topic will be published in slot ' + writeSlot + '.',
+          })}</p>`}
           <textarea rows="2" maxlength=${MAXTEXT} value=${draft} placeholder=${editing ? pick({ fr: 'Modifier le sujet', en: 'Edit the topic' }) : pick({ fr: 'Nouveau sujet', en: 'New topic' })} onInput=${function (event) { setDraft(event.target.value); }} />
           <button type="submit" class="ocs-btn ocs-btn--primary" disabled=${!(draft.trim() && bytes <= MAXTEXT)}>${editing ? pick({ fr: 'Enregistrer', en: 'Save' }) : pick({ fr: 'Publier', en: 'Publish' })}</button>
         </form>` : html`<p class="opins__hint">${pick({ fr: 'Tous les emplacements sont pris.', en: 'Every slot is taken.' })}</p>`}
@@ -1134,7 +1309,10 @@
       if (!message) return false;
       var cmd = String(message.command || '').toUpperCase();
       if (cmd !== 'NOTICE' && cmd !== 'PRIVMSG') return false;
-      return tagVal(message.tags, PIN) === 'v1';
+      if (tagVal(message.tags, PIN) === 'v1') return true;
+      if (Date.now() > hidePinsUntil) return false;
+      if (!/^chanserv$/i.test(String(message.nick || ''))) return false;
+      return pinsReply(message.text || '');
     });
 
     orbit.on('raw', onRaw);
@@ -1155,7 +1333,6 @@
     orbit.on('status', function (st) {
       if (st === 'connecting' || st === 'closed' || st === 'error' || st === 'sasl-failed') resetPins();
       else scheduleRecover(activeChannel() || joinChan);
-      bump();
     });
   });
 })();
