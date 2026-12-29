@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 14;
+  var UNO_VER = 15;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -36,6 +36,7 @@
     var botPresenceAt = Object.create(null);
     var syncAt = Object.create(null);
     var playCountsReady = Object.create(null);
+    var openingTable = Object.create(null);
     var pendingDraws = [];
     var viewMode = VIEW_FULL;
     var chatUnread = 0;
@@ -677,13 +678,32 @@
       return 0;
     }
 
-    function noteDraws(channel, prev, order, counts) {
+    function penaltyDraw(top, n) {
+      var p = cardParts(top);
+      if (n === 2 && p.v === 'P' && COLORS[p.c]) return 2;
+      if (n === 4 && p.raw === 'C4') return 4;
+      return 0;
+    }
+
+    function noteDraws(channel, prev, order, counts, top) {
       var key = normChan(channel);
       if (!playCountsReady[key] || !prev || prev.phase !== 'play') return;
       (order || []).forEach(function (nick) {
         var before = countOf(prev, nick);
         var after = countOf({ counts: counts }, nick);
-        if (after > before) pendingDraws.push({ channel: key, nick: nick, n: after - before });
+        if (after > before) {
+          var n = after - before;
+          pendingDraws.push({ channel: key, nick: nick, n: n, penalty: penaltyDraw(top, n) });
+        }
+      });
+    }
+
+    function noteOpeningDraw(channel, top, order, counts) {
+      var key = normChan(channel);
+      if (cardParts(top).v !== 'P' || !COLORS[cardParts(top).c]) return;
+      (order || []).forEach(function (nick) {
+        var after = countOf({ counts: counts }, nick);
+        if (after > 7) pendingDraws.push({ channel: key, nick: nick, n: after - 7, penalty: 2 });
       });
     }
 
@@ -698,7 +718,12 @@
       else if (mode === 'idle') phase = 'idle';
       var order = parseOrder(tagVal(tags, '+order'));
       var counts = parseCounts(tagVal(tags, '+counts'), order);
-      if (phase === 'play') noteDraws(channel, prev, order, counts);
+      if (phase === 'play' && openingTable[normChan(channel)]) {
+        noteOpeningDraw(channel, tagVal(tags, '+top'), order, counts);
+        openingTable[normChan(channel)] = false;
+      } else if (phase === 'play') {
+        noteDraws(channel, prev, order, counts, tagVal(tags, '+top'));
+      }
       playCountsReady[normChan(channel)] = phase === 'play';
       patchChannel(channel, {
         lastEvent: ev,
@@ -768,6 +793,7 @@
       switch (ev) {
         case 'game_start':
           playCountsReady[normChan(channel)] = false;
+          openingTable[normChan(channel)] = false;
           pendingDraws = pendingDraws.filter(function (d) { return d.channel !== normChan(channel); });
           patchChannel(channel, Object.assign(defaultState(), {
             phase: 'join',
@@ -783,6 +809,8 @@
           applyTable(channel, tags, ev);
           break;
         case 'game_begin':
+          playCountsReady[normChan(channel)] = false;
+          openingTable[normChan(channel)] = true;
           patchChannel(channel, {
             lastEvent: ev,
             phase: 'play',
@@ -835,6 +863,7 @@
           break;
         case 'game_end':
           playCountsReady[normChan(channel)] = false;
+          openingTable[normChan(channel)] = false;
           pendingDraws = pendingDraws.filter(function (d) { return d.channel !== normChan(channel); });
           setHand(channel, []);
           setChannelState(channel, Object.assign(defaultState(), {
@@ -980,16 +1009,18 @@
       return html || '<span class="ouno-more">0</span>';
     }
 
-    function drawLabel(orbit, nick, n) {
+    function drawLabel(orbit, nick, n, penalty) {
       var many = n > 1;
-      if (String(nick || '').toLowerCase() === myNickKey(orbit)) {
-        return many
+      var mine = String(nick || '').toLowerCase() === myNickKey(orbit);
+      var text = mine
+        ? (many
           ? pick({ fr: 'Tu pioches ' + n + ' cartes', en: 'You draw ' + n + ' cards' })
-          : pick({ fr: 'Tu pioches une carte', en: 'You draw a card' });
-      }
-      return many
-        ? pick({ fr: nick + ' pioche ' + n + ' cartes', en: nick + ' draws ' + n + ' cards' })
-        : pick({ fr: nick + ' pioche une carte', en: nick + ' draws a card' });
+          : pick({ fr: 'Tu pioches une carte', en: 'You draw a card' }))
+        : (many
+          ? pick({ fr: nick + ' pioche ' + n + ' cartes', en: nick + ' draws ' + n + ' cards' })
+          : pick({ fr: nick + ' pioche une carte', en: nick + ' draws a card' }));
+      if (penalty) text += pick({ fr: ' à cause du +' + penalty, en: ' because of +' + penalty });
+      return text;
     }
 
     function drawTarget(root, orbit, nick) {
@@ -1005,16 +1036,22 @@
       return root.querySelector('.ouno-opps');
     }
 
-    function playDrawFx(orbit, root, nick, n) {
+    function playDrawFx(orbit, root, nick, n, penalty) {
       if (!root || !n) return;
       var old = root.querySelector('.ouno-drawfx');
       if (old) old.remove();
       var layer = document.createElement('div');
-      layer.className = 'ouno-drawfx';
+      layer.className = 'ouno-drawfx' + (penalty ? ' ouno-drawfx--penalty' : '');
       layer.setAttribute('aria-live', 'polite');
+      if (penalty) {
+        var burst = document.createElement('div');
+        burst.className = 'ouno-drawfx__burst';
+        burst.textContent = '+' + penalty;
+        layer.appendChild(burst);
+      }
       var label = document.createElement('div');
       label.className = 'ouno-drawfx__label';
-      label.textContent = drawLabel(orbit, nick, n);
+      label.textContent = drawLabel(orbit, nick, n, penalty);
       layer.appendChild(label);
       var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       var pile = root.querySelector('.ouno-piles .ouno-card');
@@ -1039,7 +1076,7 @@
       clearTimeout(playDrawFx._t);
       playDrawFx._t = setTimeout(function () {
         if (layer.parentNode) layer.remove();
-      }, reduce ? 900 : 1200);
+      }, reduce ? 1100 : (penalty ? 1900 : 1200));
     }
 
     function flushDrawFx(orbit, root) {
@@ -1052,7 +1089,7 @@
       var total = mine.reduce(function (sum, d) {
         return String(d.nick).toLowerCase() === String(last.nick).toLowerCase() ? sum + d.n : d.n;
       }, 0);
-      playDrawFx(orbit, root, last.nick, last.n || total);
+      playDrawFx(orbit, root, last.nick, last.n || total, last.penalty || 0);
     }
 
     function flashUno(nick) {
@@ -1776,10 +1813,14 @@
         '.ouno-drawfx{position:absolute;inset:0;z-index:45;pointer-events:none;overflow:hidden}',
         '.ouno-drawfx__label{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);background:#111827;color:#FFD100;border:2px solid #FFD100;border-radius:14px;padding:.45rem .8rem;font-weight:900;box-shadow:0 10px 24px rgba(0,0,0,.35);animation:ouno-drawlabel 1.1s ease}',
         '.ouno-drawfx__card{position:absolute;width:42px;height:62px;border-radius:8px;border:2px solid #fff;background:repeating-linear-gradient(135deg,#111 0 8px,#1f2937 8px 16px);box-shadow:0 6px 14px rgba(0,0,0,.35);animation:ouno-drawfly .72s ease forwards}',
+        '.ouno-drawfx--penalty .ouno-drawfx__card{animation-duration:1.05s}',
+        '.ouno-drawfx__burst{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);font-size:clamp(3.2rem,12vw,6.2rem);font-weight:900;color:#FFD100;letter-spacing:.04em;-webkit-text-stroke:3px #111;paint-order:stroke fill;text-shadow:4px 4px 0 #111;animation:ouno-penalty 1.5s ease}',
+        '.ouno-drawfx--penalty .ouno-drawfx__label{top:46%}',
         '@keyframes ouno-drawfly{0%{transform:translate(0,0) rotate(-10deg) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(14deg) scale(.72);opacity:.2}}',
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
+        '@keyframes ouno-penalty{0%{transform:translate(-50%,-50%) scale(.4) rotate(-12deg);opacity:0}22%{transform:translate(-50%,-50%) scale(1.12) rotate(-6deg);opacity:1}70%{opacity:1}100%{transform:translate(-50%,-58%) scale(.92) rotate(-6deg);opacity:0}}',
         '@media (max-width:720px){.ouno-hand .ouno-card{--cw:70px;--ch:104px;margin-left:-16px}.ouno-hand{min-height:128px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}}',
-        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label{transition:none;animation:none;transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}}'
+        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label,.ouno-drawfx__burst{transition:none;animation:none;transform:none}.ouno-drawfx__label,.ouno-drawfx__burst{transform:translate(-50%,-50%)}}'
       ].join('');
     }
 
