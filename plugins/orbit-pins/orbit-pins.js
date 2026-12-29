@@ -248,7 +248,6 @@
     function sendPins(chan, rest) {
       if (!chan || !identified()) return;
       queryChan = chan;
-      hidePinsUntil = Date.now() + 10000;
       // cs_pins is ChanServ-only — never a raw ircd verb (that was the 421 + beep).
       orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + rest);
     }
@@ -256,7 +255,6 @@
     function sendText(chan, verb, text) {
       if (!chan || !identified()) return;
       var clean = String(text || '').replace(/[\r\n\t]+/g, ' ').replace(/ +/g, ' ').trim();
-      hidePinsUntil = Date.now() + 10000;
       orbit.irc.msg('ChanServ', CMD + ' ' + chan + ' ' + verb + ' :' + clean);
     }
 
@@ -577,7 +575,6 @@
 
     var listing = Object.create(null);
     var syncing = Object.create(null);
-    var hidePinsUntil = 0;
 
     function copyPins(map) {
       var out = Object.create(null);
@@ -710,10 +707,11 @@
       if (changed) bump();
     }
 
-    function pinsReply(text) {
+    /** Notices de liste et d’annonce : le bandeau du salon les montre déjà. */
+    function pinsDisplayNotice(text) {
       var body = plain(text);
-      return /^(Les sujets épinglés|Pinned topics|Aucun sujet épinglé|There are no pinned topics|Aucune proposition|There are no proposals|Proposition \d+|Proposal \d+|\d+ sujet|\d+ pinned topic|\d+ : |\d+: )/i.test(body)
-        || /emplacement|slot must|pinned topic|sujet épinglé|trop long|too long|Vous devez|You need the|You must be identified|Vous devez être identifié/i.test(body);
+      if (!body) return false;
+      return /^(Les sujets épinglés|Pinned topics|Aucun sujet épinglé|There are no pinned topics|Aucune proposition en attente|There are no proposals waiting|Sujet épinglé \d+|Pinned topic \d+|Le sujet épinglé \d+|Proposition \d+ par |Proposal \d+ by |\d+ sujet\(s\) épinglé|\d+ pinned topic|\d+ : |\d+: )/i.test(body);
     }
 
     var recoverWait = Object.create(null);
@@ -749,7 +747,6 @@
       });
       listing = Object.create(null);
       syncing = Object.create(null);
-      hidePinsUntil = 0;
       bump();
     }
 
@@ -1310,9 +1307,8 @@
       var cmd = String(message.command || '').toUpperCase();
       if (cmd !== 'NOTICE' && cmd !== 'PRIVMSG') return false;
       if (tagVal(message.tags, PIN) === 'v1') return true;
-      if (Date.now() > hidePinsUntil) return false;
       if (!/^chanserv$/i.test(String(message.nick || ''))) return false;
-      return pinsReply(message.text || '');
+      return pinsDisplayNotice(message.text || '');
     });
 
     orbit.on('raw', onRaw);
