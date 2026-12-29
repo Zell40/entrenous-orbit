@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 21;
+  var UNO_VER = 22;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1611,6 +1611,9 @@
 
       var playableDraw = myTurn && !game.pick && !game.drew;
       var canPass = myTurn && game.drew && !game.pick;
+      var canPlayAny = myTurn && !game.pick && (hand || []).some(function (card) {
+        return canPlay(card, game, hand);
+      });
       var handHtml = (hand || []).map(function (card, idx) {
         var ok = hints && myTurn && !game.pick && canPlay(card, game, hand);
         return cardHtml(card, {
@@ -1641,7 +1644,9 @@
           ? pick({ fr: 'À toi de choisir la couleur', en: 'Pick a color' })
           : (myTurn
             ? (game.drew
-              ? pick({ fr: 'Joue la carte piochée ou passe', en: 'Play the drawn card or pass' })
+              ? (canPlayAny
+                ? pick({ fr: 'Joue une carte, ou passe', en: 'Play a card, or pass' })
+                : pick({ fr: 'Aucune carte jouable, passe', en: 'No playable card, pass' }))
               : pick({ fr: 'À toi de jouer', en: 'Your turn' }))
             : ((game.turn
               ? (isAiNick(game, game.turn)
@@ -1673,7 +1678,7 @@
           turnClockHtml(game, left) +
           '<div class="ouno-status">' + colorBadge +
             '<span>' + escHtml(status) + '</span>' +
-            (canPass ? '<button type="button" class="ouno-btn ouno-btn--pass" data-act="pass">' +
+            (canPass ? '<button type="button" class="ouno-btn' + (canPlayAny ? ' ghost ouno-btn--pass-quiet' : ' ouno-btn--pass') + '" data-act="pass">' +
               escHtml(pick({ fr: 'Passer', en: 'Pass' })) + '</button>' : '') +
           '</div>' +
           (game.timeoutNote
@@ -1844,6 +1849,7 @@
         '.ouno-btn--on{background:#facc15;color:#1c1917;border-color:#facc15}',
         '.ouno-btn--pass{font-size:1.05rem;padding:.62rem 1.2rem;border-radius:999px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35);animation:ouno-pass 1.05s ease-in-out infinite}',
         '.ouno-btn--pass:hover,.ouno-btn--pass:focus-visible{background:#fff3a3;outline:none}',
+        '.ouno-btn--pass-quiet{padding:.32rem .7rem;font-size:.86rem;font-weight:700}',
         '@keyframes ouno-pass{0%,100%{transform:scale(1);box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35)}50%{transform:scale(1.08);box-shadow:0 0 0 10px rgba(255,209,0,.22),0 10px 22px rgba(0,0,0,.4)}}',
         '.ouno-row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
         '.ouno-chips{display:flex;flex-wrap:wrap;gap:.35rem;justify-content:center}',
