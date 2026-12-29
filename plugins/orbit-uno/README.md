@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=8"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=9"
 ]
 ```
 
@@ -33,11 +33,13 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 | `game_start` / `join_open` / `join` | session et inscriptions |
 | `game_begin` / `table` / `state_sync` | carte du dessus, tour, comptes, pioche |
 | `hand` (privé) | cartes du joueur (`+chan`, `+cards`) |
-| `uno` / `win` / `game_end` | temps forts |
+| `uno` / `win` / `game_end` | temps forts, points, records, temps |
+| `block` (privé) | refus de jeu affiché sur la table |
 
 Commandes Orbit : `uno`, `rejoindre`, `solo`, `play`, `draw`, `pass`, `color`, `sync`.
 Si un seul humain est inscrit, le bot ajoute un joueur **IA**. Le bouton **Lancer contre l’IA** n’apparaît qu’une fois la session lancée : il démarre tout de suite, sans attendre la fin du chrono.
 Quand un joueur pioche, des cartes volent de la pioche vers sa main.
+La fin de manche affiche le gagnant, les points, les records et le temps. Un refus de jeu s’affiche sur la table. Les relances sans joueur indiquent l’essai en cours, jusqu’à l’arrêt après 3 essais.
 Si le bot Uno n’est pas dans le salon, la table affiche **Bot absent** et les commandes de jeu sont bloquées jusqu’à son retour.
 
 ## Développement local (WSL)

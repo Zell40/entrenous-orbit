@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 8;
+  var UNO_VER = 9;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -506,6 +506,15 @@
         starter: '',
         winner: '',
         points: 0,
+        base: 0,
+        cards: 0,
+        bonus: 0,
+        elapsed: 0,
+        records: [],
+        tries: 0,
+        triesMax: 0,
+        block: '',
+        endWhy: '',
         updatedAt: 0
       };
     }
@@ -652,12 +661,36 @@
         picker: tagVal(tags, '+picker'),
         pick: tagVal(tags, '+pick') === '1',
         paused: tagVal(tags, '+paused') === '1',
-        played: Number(tagVal(tags, '+played') || 0),
+        played: Number(tagVal(tags, '+played') || prev.played || 0),
         n: Number(tagVal(tags, '+n') || 0),
         left: left,
         deadline: left > 0 ? Date.now() + left * 1000 : 0,
-        toast: phaseToast(phase, tagVal(tags, '+turn'), tagVal(tags, '+paused') === '1', parseOrder(tagVal(tags, '+bots')))
+        tries: Number(tagVal(tags, '+tries') || 0),
+        triesMax: Number(tagVal(tags, '+triesmax') || 0),
+        block: '',
+        winner: phase === 'cycle' ? (prev.winner || '') : '',
+        points: phase === 'cycle' ? (prev.points || 0) : 0,
+        base: phase === 'cycle' ? (prev.base || 0) : 0,
+        cards: phase === 'cycle' ? (prev.cards || 0) : 0,
+        bonus: phase === 'cycle' ? (prev.bonus || 0) : 0,
+        elapsed: phase === 'cycle' ? (prev.elapsed || 0) : 0,
+        records: phase === 'cycle' ? (prev.records || []) : [],
+        playedRound: phase === 'cycle' ? (prev.playedRound || prev.played || 0) : 0,
+        toast: cycleToast(phase, prev, tagVal(tags, '+turn'), tagVal(tags, '+paused') === '1', parseOrder(tagVal(tags, '+bots')), Number(tagVal(tags, '+tries') || 0), Number(tagVal(tags, '+triesmax') || 0))
       });
+    }
+
+    function cycleToast(phase, prev, turn, paused, bots, tries, triesMax) {
+      if (phase === 'cycle' && prev && prev.winner) {
+        return prev.winner + pick({ fr: ' gagne ', en: ' wins ' }) + (prev.points || 0) + ' pts';
+      }
+      if (phase === 'cycle' && tries > 0) {
+        return pick({ fr: 'Aucun joueur · relance ', en: 'Nobody joined · retry ' }) + tries + '/' + (triesMax || tries);
+      }
+      if (phase === 'join' && tries > 0) {
+        return pick({ fr: 'Relance ', en: 'Retry ' }) + tries + '/' + (triesMax || tries);
+      }
+      return phaseToast(phase, turn, paused, bots);
     }
 
     function phaseToast(phase, turn, paused, bots) {
@@ -724,6 +757,13 @@
             lastEvent: ev,
             winner: lastWin.nick,
             points: Number(lastWin.points) || 0,
+            base: Number(tagVal(tags, '+base') || 0),
+            cards: Number(tagVal(tags, '+cards') || 0),
+            bonus: Number(tagVal(tags, '+bonus') || 0),
+            elapsed: Number(tagVal(tags, '+time') || 0),
+            playedRound: Number(tagVal(tags, '+played') || 0),
+            records: String(tagVal(tags, '+rec') || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean),
+            block: '',
             toast: (lastWin.nick || '') + pick({ fr: ' gagne ', en: ' wins ' }) + (lastWin.points || '0') + ' pts'
           });
           break;
@@ -733,7 +773,14 @@
           setHand(channel, []);
           setChannelState(channel, Object.assign(defaultState(), {
             lastEvent: ev,
-            toast: pick({ fr: 'Session arrêtée', en: 'Session stopped' })
+            endWhy: tagVal(tags, '+why'),
+            tries: Number(tagVal(tags, '+tries') || 0),
+            toast: tagVal(tags, '+why') === 'idle'
+              ? pick({
+                fr: 'Session arrêtée après ' + (tagVal(tags, '+tries') || '3') + ' relances sans joueur',
+                en: 'Session stopped after ' + (tagVal(tags, '+tries') || '3') + ' empty retries'
+              })
+              : pick({ fr: 'Session arrêtée', en: 'Session stopped' })
           }));
           break;
         case 'cmd_err':
@@ -749,10 +796,20 @@
 
     function handlePrivateHand(tags) {
       if (tagVal(tags, UN) !== 'v1') return;
-      if (tagVal(tags, EV) !== 'hand') return;
+      var ev = tagVal(tags, EV);
       var chan = tagVal(tags, '+chan');
       if (!chan) return;
-      setHand(chan, parseCards(tagVal(tags, '+cards')));
+      if (ev === 'hand') {
+        setHand(chan, parseCards(tagVal(tags, '+cards')));
+        return;
+      }
+      if (ev === 'block') {
+        var text = tagVal(tags, '+text');
+        patchChannel(chan, {
+          block: text,
+          toast: text
+        });
+      }
     }
 
     function cardParts(card) {
@@ -1064,11 +1121,69 @@
       return String(humans[0] || '').toLowerCase() === myNickKey(orbit);
     }
 
+    function aiBadge(nick) {
+      return /^ia\d*$/i.test(String(nick || '')) ? '' : ' <b>IA</b>';
+    }
+
     function nickChip(game, nick) {
       return '<span class="ouno-chip' + (isAiNick(game, nick) ? ' ouno-chip--ai' : '') + '">' +
         escHtml(nick) +
-        (isAiNick(game, nick) ? ' <b>IA</b>' : '') +
+        (isAiNick(game, nick) ? aiBadge(nick) : '') +
         '</span>';
+    }
+
+    function formatPlayTime(sec) {
+      sec = Math.max(0, Number(sec) || 0);
+      var m = Math.floor(sec / 60);
+      var s = sec % 60;
+      if (!m) return s + ' s';
+      return m + ' min ' + s + ' s';
+    }
+
+    function recordLabel(code) {
+      if (code === 'score') return pick({ fr: 'record de points', en: 'score record' });
+      if (code === 'cartes') return pick({ fr: 'record de cartes jouées', en: 'cards-played record' });
+      if (code === 'rapidite') return pick({ fr: 'partie la plus rapide', en: 'fastest game' });
+      if (code === 'vingt-et-un') return pick({ fr: 'bonus 21', en: '21 bonus' });
+      return code;
+    }
+
+    function resultHtml(game) {
+      if (!game || !game.winner) return '';
+      var lines = [];
+      lines.push('<strong>' + escHtml(game.winner) + '</strong> ' +
+        escHtml(pick({ fr: 'gagne la manche', en: 'wins the round' })));
+      lines.push(escHtml(
+        (game.base || game.points || 0) + pick({ fr: ' points', en: ' points' }) +
+        (game.cards ? pick({ fr: ' · ', en: ' · ' }) + game.cards + pick({ fr: ' cartes prises', en: ' cards taken' }) : '')
+      ));
+      if (game.bonus) {
+        lines.push(escHtml(pick({ fr: 'Bonus ', en: 'Bonus ' }) + game.bonus +
+          pick({ fr: ' · total ', en: ' · total ' }) + (game.points || 0)));
+      } else {
+        lines.push(escHtml(pick({ fr: 'Total ', en: 'Total ' }) + (game.points || 0) + pick({ fr: ' points', en: ' points' })));
+      }
+      if (game.elapsed || game.playedRound) {
+        lines.push(escHtml(
+          (game.playedRound || 0) + pick({ fr: ' cartes jouées en ', en: ' cards played in ' }) + formatPlayTime(game.elapsed)
+        ));
+      }
+      if (game.records && game.records.length) {
+        lines.push(escHtml(pick({ fr: 'Records : ', en: 'Records: ' }) + game.records.map(recordLabel).join(', ')));
+      }
+      return '<div class="ouno-result" role="status">' + lines.map(function (line) {
+        return '<p>' + line + '</p>';
+      }).join('') + '</div>';
+    }
+
+    function relaunchHtml(game) {
+      var tries = Number(game && game.tries) || 0;
+      var max = Number(game && game.triesMax) || 0;
+      if (!tries || !max) return '';
+      return '<p class="ouno-relaunch">' + escHtml(pick({
+        fr: 'Relance automatique ' + tries + '/' + max + '. La session s’arrête après ' + max + ' essais sans lancement.',
+        en: 'Automatic retry ' + tries + '/' + max + '. The session stops after ' + max + ' tries without a start.'
+      })) + '</p>';
     }
 
     function opponentsHtml(game, me) {
@@ -1085,7 +1200,7 @@
         var ai = isAiNick(game, nick);
         return '<div class="ouno-opp' + (active ? ' ouno-opp--turn' : '') + (uno ? ' ouno-opp--uno' : '') + (ai ? ' ouno-opp--ai' : '') + '" data-nick="' + escHtml(nick) + '">' +
           '<div class="ouno-opp__name">' + escHtml(nick) +
-            (ai ? ' <b>IA</b>' : '') +
+            (ai ? aiBadge(nick) : '') +
             (uno ? ' <b>UNO</b>' : '') +
             '<span>' + n + '</span></div>' +
           '<div class="ouno-opp__cards">' + backsHtml(n, true) + '</div></div>';
@@ -1154,10 +1269,15 @@
       if (game.phase === 'idle') {
         return '<div class="ouno-idle">' +
           '<div class="ouno-idle__logo">UNO</div>' +
-          '<p>' + escHtml(pick({
-            fr: 'Lance une session, puis rejoins la table.',
-            en: 'Start a session, then join the table.'
-          })) + '</p>' +
+          (game.endWhy === 'idle'
+            ? '<p>' + escHtml(game.toast || pick({
+              fr: 'Session arrêtée après 3 relances sans joueur.',
+              en: 'Session stopped after 3 empty retries.'
+            })) + '</p>'
+            : '<p>' + escHtml(pick({
+              fr: 'Lance une session, puis rejoins la table.',
+              en: 'Start a session, then join the table.'
+            })) + '</p>') +
           '<div class="ouno-row">' +
           '<button type="button" class="ouno-btn" data-act="start">' +
             escHtml(pick({ fr: 'Lancer une session', en: 'Start session' })) + '</button>' +
@@ -1172,16 +1292,21 @@
         return '<div class="ouno-idle">' +
           '<div class="ouno-idle__logo">UNO</div>' +
           countHtml(left) +
+          (game.phase === 'cycle' ? resultHtml(game) : '') +
           '<p>' + escHtml(game.phase === 'join'
             ? pick({
               fr: canSolo
-                ? 'Inscriptions ouvertes. Tu peux lancer contre l’IA sans attendre d’autres joueurs.'
-                : 'Inscriptions ouvertes',
+                ? 'Tu as le temps du chrono pour rejoindre. Tu peux aussi lancer contre l’IA sans attendre.'
+                : 'Tu as le temps du chrono pour rejoindre la partie.',
               en: canSolo
-                ? 'Join window open. You can start vs AI without waiting for other players.'
-                : 'Join window open'
+                ? 'Join before the timer ends. You can also start vs AI without waiting.'
+                : 'Join before the timer ends.'
             })
-            : pick({ fr: 'Prochaine manche', en: 'Next round' })) + '</p>' +
+            : pick({
+              fr: game.winner ? 'Prochaine manche' : (game.tries ? 'Aucun joueur. Prochaine partie' : 'Prochaine manche'),
+              en: game.winner ? 'Next round' : (game.tries ? 'Nobody joined. Next game' : 'Next round')
+            })) + '</p>' +
+          relaunchHtml(game) +
           '<div class="ouno-chips">' + (names || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
           (game.phase === 'join'
             ? '<div class="ouno-row">' +
@@ -1263,6 +1388,9 @@
             (canPass ? '<button type="button" class="ouno-btn" data-act="pass">' +
               escHtml(pick({ fr: 'Passer', en: 'Pass' })) + '</button>' : '') +
           '</div>' +
+          (game.block
+            ? '<div class="ouno-block" role="status">' + escHtml(game.block) + '</div>'
+            : '') +
           picker +
         '</div>' +
         '<div class="ouno-handwrap">' +
@@ -1400,6 +1528,10 @@
         '.ouno-pick__btn--R{background:#E31C23}.ouno-pick__btn--V{background:#00A651}.ouno-pick__btn--B{background:#0072CE}.ouno-pick__btn--J{background:#FFD100;color:#111}',
         '.ouno-more{font-weight:800;opacity:.8;padding:0 .3rem}',
         '.ouno-win{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%);background:#111827;border:2px solid #facc15;border-radius:14px;padding:.7rem 1rem;font-weight:900}',
+        '.ouno-result{max-width:28rem;background:rgba(0,0,0,.28);border:1px solid rgba(250,204,21,.55);border-radius:14px;padding:.55rem .8rem;text-align:center}',
+        '.ouno-result p{margin:.15rem 0;line-height:1.35}',
+        '.ouno-relaunch{margin:0;max-width:28rem;font-weight:700;opacity:.92}',
+        '.ouno-block{max-width:28rem;margin:.15rem auto 0;padding:.4rem .7rem;border-radius:10px;background:#7f1d1d;color:#fff;font-weight:800;text-align:center}',
         '.ouno-modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.ouno-modal__box{width:min(28rem,100%);background:#10261d;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
         '.ouno-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
