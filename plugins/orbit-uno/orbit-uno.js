@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 15;
+  var UNO_VER = 16;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1525,12 +1525,12 @@
                 en: 'Session stopped after 3 empty retries.'
               }))) + '</p>'
             : '<p>' + escHtml(pick({
-              fr: 'Lance une session, puis rejoins la table.',
-              en: 'Start a session, then join the table.'
+              fr: 'Lance une partie de UNO, puis rejoins la table.',
+              en: 'Start a UNO game, then join the table.'
             })) + '</p>') +
           '<div class="ouno-row">' +
           '<button type="button" class="ouno-btn" data-act="start">' +
-            escHtml(pick({ fr: 'Lancer une session', en: 'Start session' })) + '</button>' +
+            escHtml(pick({ fr: 'Lancer une partie de UNO', en: 'Start a UNO game' })) + '</button>' +
           '</div></div>';
       }
 
@@ -2050,7 +2050,7 @@
       }, 250);
 
       orbit.addCommand('uno', {
-        help: pick({ fr: 'Lancer une session Uno', en: 'Start a Uno session' }),
+        help: pick({ fr: 'Lancer une partie de UNO', en: 'Start a UNO game' }),
         run: function () {
           var buf = orbit.state.active();
           if (!buf || !isUnoChannel(orbit, buf)) {
