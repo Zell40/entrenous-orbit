@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 18;
+  var UNO_VER = 20;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -322,6 +322,7 @@
       var split = document.body.classList.contains('ouno-split');
       if (!full && !split) {
         clearPanelBox(root, main);
+        fitHand(root);
         return;
       }
       var topbar = null;
@@ -372,6 +373,7 @@
         root.style.setProperty('width', '100%', 'important');
         root.style.setProperty('margin', '0', 'important');
         root.style.setProperty('z-index', '40', 'important');
+        fitHand(root);
         return;
       }
       root.style.removeProperty('position');
@@ -389,6 +391,7 @@
         root.style.setProperty('max-height', h + 'px', 'important');
         root.style.setProperty('width', '100%', 'important');
       }
+      fitHand(root);
     }
 
     function clearShellLayout() {
@@ -1808,10 +1811,10 @@
         '.ouno-opp__name{display:flex;justify-content:center;align-items:center;gap:.35rem;font-weight:800;font-size:.82rem;margin-bottom:.1rem}',
         '.ouno-opp__count{font-size:1.55rem;font-weight:900;line-height:1;color:#FFD100;margin:.1rem 0 .3rem}',
         '.ouno-opp__count small{font-size:.72rem;font-weight:800;color:#f8fafc;opacity:.85}',
-        '.ouno-opp__cards{display:flex;align-items:center;justify-content:center;min-height:58px}',
+        '.ouno-opp__cards{display:flex;align-items:center;justify-content:center;min-height:58px;max-width:100%;overflow:hidden}',
         '.ouno-opp .ouno-card{--cw:40px;--ch:60px;border-width:2px;border-radius:8px}',
         '.ouno-panel--large .ouno-opp .ouno-card{--cw:48px;--ch:72px}',
-        '.ouno-opp__cards .ouno-card{margin-left:-22px}',
+        '.ouno-opp__cards .ouno-card{margin-left:var(--ouno-opp-shift,-22px)}',
         '.ouno-opp__cards .ouno-card:first-child{margin-left:0}',
         '.ouno-felt{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7rem;padding:1rem .8rem;box-sizing:border-box;background:radial-gradient(ellipse at center,rgba(255,255,255,.06),transparent 60%)}',
         '.ouno-arena--1 .ouno-felt{padding-top:7.4rem}',
@@ -1831,7 +1834,7 @@
         '.ouno-handwrap{flex:0 0 auto;padding:.35rem .7rem .75rem;background:linear-gradient(180deg,transparent,rgba(0,0,0,.22));display:flex;flex-direction:column;align-items:center}',
         '.ouno-hand__label{font-size:.8rem;font-weight:800;opacity:.9;margin:0 0 .3rem;text-align:center}',
         '.ouno-hand{display:flex;align-items:flex-end;justify-content:safe center;overflow-x:auto;width:100%;padding:.7rem .4rem .25rem;min-height:148px;box-sizing:border-box}',
-        '.ouno-hand .ouno-card{--cw:82px;--ch:122px;margin-left:-12px;transition:transform .12s ease}',
+        '.ouno-hand .ouno-card{--cw:82px;--ch:122px;margin-left:var(--ouno-shift,-12px);transition:transform .12s ease}',
         '.ouno-panel--large .ouno-hand .ouno-card{--cw:98px;--ch:146px}',
         '.ouno-hand .ouno-card:first-child{margin-left:0}',
         '.ouno-hand .ouno-card:hover{transform:translateY(-14px);z-index:2}',
@@ -1895,10 +1898,91 @@
         '@keyframes ouno-drawfly{0%{transform:translate(0,0) rotate(-10deg) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(14deg) scale(.72);opacity:.2}}',
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
         '@keyframes ouno-closeup{0%{opacity:0;transform:scale(.55)}16%{opacity:1;transform:scale(1.04)}28%{transform:scale(1)}74%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.94)}}',
-        '@media (max-width:720px){.ouno-hand .ouno-card{--cw:70px;--ch:104px;margin-left:-16px}.ouno-hand{min-height:128px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
+        '@media (max-width:720px){.ouno-handwrap{padding-left:.28rem;padding-right:.28rem}.ouno-hand{--ouno-shift:-16px;overflow-x:hidden;padding-left:.2rem;padding-right:.2rem;min-height:128px}.ouno-hand .ouno-card{--cw:70px;--ch:104px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
         '@media (max-width:720px){.ouno-gagne{font-size:clamp(2.4rem,14vw,3.4rem)}.ouno-again{font-size:1.4rem}.ouno-next{min-height:5.6rem}.ouno-idle--win,.ouno-idle--loss{gap:.55rem;padding:.8rem}}',
         '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__label,.ouno-btn--pass,.ouno-drawfx__show,.ouno-sparkles i,.ouno-gagne{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-btn--pass,.ouno-gagne{transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}.ouno-sparkles i{opacity:.7}}'
       ].join('');
+    }
+
+    function fitOppCards(root) {
+      if (!root || root.hidden) return;
+      var rows = root.querySelectorAll('.ouno-opp__cards');
+      Array.prototype.forEach.call(rows, function (row) {
+        var cards = Array.prototype.slice.call(row.querySelectorAll('.ouno-card'));
+        row.style.removeProperty('--ouno-opp-shift');
+        cards.forEach(function (card) {
+          card.style.removeProperty('--cw');
+          card.style.removeProperty('--ch');
+        });
+        if (!cards.length) return;
+        var avail = row.clientWidth;
+        if (!avail || row.scrollWidth <= avail + 1) return;
+        var cw = cards[0].getBoundingClientRect().width;
+        var ch = cards[0].getBoundingClientRect().height;
+        var more = row.querySelector('.ouno-more');
+        var moreW = more ? more.getBoundingClientRect().width : 0;
+        var n = cards.length;
+        var minShow = Math.max(10, Math.round(cw * 0.28));
+        if (n > 1 && n * cw + moreW > avail) {
+          var cwFit = Math.min(cw, (avail - moreW - (n - 1) * minShow));
+          if (cwFit < cw && cwFit >= 22) {
+            var chFit = Math.round(cwFit * (ch / cw));
+            cards.forEach(function (card) {
+              card.style.setProperty('--cw', Math.round(cwFit) + 'px');
+              card.style.setProperty('--ch', chFit + 'px');
+            });
+            cw = cards[0].getBoundingClientRect().width;
+          }
+        }
+        if (n < 2) return;
+        var shift = (n * cw + moreW - avail) / (n - 1);
+        var maxShift = Math.max(0, cw - minShow);
+        if (shift < 0) shift = 0;
+        if (shift > maxShift) shift = maxShift;
+        row.style.setProperty('--ouno-opp-shift', (-shift).toFixed(2) + 'px');
+      });
+    }
+
+    function fitHand(root) {
+      if (!root || root.hidden) return;
+      fitOppCards(root);
+      var hand = root.querySelector('.ouno-hand');
+      if (!hand) return;
+      var cards = Array.prototype.slice.call(hand.querySelectorAll('.ouno-card'));
+      hand.style.removeProperty('--ouno-shift');
+      cards.forEach(function (card) {
+        card.style.removeProperty('--cw');
+        card.style.removeProperty('--ch');
+      });
+      if (cards.length < 2) return;
+      var narrow = window.matchMedia && window.matchMedia('(max-width:720px)').matches;
+      if (!narrow) return;
+      var style = window.getComputedStyle(hand);
+      var pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      var avail = Math.max(0, hand.clientWidth - pad - 4);
+      var cw = cards[0].getBoundingClientRect().width;
+      var n = cards.length;
+      if (!cw || !avail) return;
+      var minShow = Math.max(24, Math.round(cw * 0.36));
+      if (n * cw > avail) {
+        var cwFit = Math.min(cw, avail - (n - 1) * minShow);
+        if (cwFit < minShow + 10) {
+          minShow = Math.max(16, Math.floor((avail - 40) / Math.max(1, n - 1)));
+          cwFit = Math.min(cw, Math.max(40, avail - (n - 1) * minShow));
+        }
+        if (cwFit < cw) {
+          var chFit = Math.round(cwFit * (cards[0].getBoundingClientRect().height / cw));
+          cards.forEach(function (card) {
+            card.style.setProperty('--cw', Math.round(cwFit) + 'px');
+            card.style.setProperty('--ch', chFit + 'px');
+          });
+          cw = cards[0].getBoundingClientRect().width;
+        }
+      }
+      var shift = n * cw > avail ? (n * cw - avail) / (n - 1) : 0;
+      var maxShift = Math.max(0, cw - minShow);
+      if (shift > maxShift) shift = maxShift;
+      hand.style.setProperty('--ouno-shift', (-Math.max(0, shift)).toFixed(2) + 'px');
     }
 
     function renderDomPanel(orbit, root) {
@@ -2008,6 +2092,7 @@
       applyViewMode(orbit, mode);
       if (liveDraw && !botOffline) root.appendChild(liveDraw);
       flushDrawFx(orbit, root);
+      fitHand(root);
     }
 
     function mountDomPanel(orbit) {
