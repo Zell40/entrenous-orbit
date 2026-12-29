@@ -179,12 +179,26 @@
       return c === '#' || c === '&';
     }
 
+    var heldPins = [];
+
     function pinChannel(msg) {
       var target = (msg.params && msg.params[0]) || '';
       if (isChannelName(target)) return target;
       if (isChannelName(joinChan)) return joinChan;
       var active = activeChannel();
       return isChannelName(active) ? active : '';
+    }
+
+    function holdPin(msg) {
+      heldPins.push(msg);
+      if (heldPins.length > 40) heldPins.shift();
+    }
+
+    function flushHeldPins() {
+      if (!heldPins.length) return;
+      var queued = heldPins;
+      heldPins = [];
+      queued.forEach(function (msg) { onRaw(msg); });
     }
 
     function applyPinTags(chan, tags) {
@@ -455,6 +469,7 @@
         if (tagVal(msg.tags, PIN) === 'v1') {
           var chan = pinChannel(msg);
           if (chan) applyPinTags(chan, msg.tags || {});
+          else holdPin(msg);
           return;
         }
       }
@@ -462,7 +477,12 @@
         if (/^chanserv$/i.test(String(msg.nick || ''))) {
           var text = (msg.params && msg.params[msg.params.length - 1]) || '';
           var where = pinChannel(msg);
-          if (!applyPinText(where, plain(text))) onServiceReply(text);
+          var body = plain(text);
+          if (!where && /^(Pinned topic \d+:|Sujet épinglé \d+|Pinned topics are now |Les sujets épinglés sont maintenant )/.test(body)) {
+            holdPin(msg);
+            return;
+          }
+          if (!applyPinText(where, body)) onServiceReply(text);
         }
         return;
       }
@@ -472,6 +492,7 @@
         var joined = (msg.params && msg.params[0]) || '';
         if (me && who === me && isChannelName(joined)) {
           joinChan = joined;
+          flushHeldPins();
           scheduleRecover(joined);
         }
         bump();
@@ -547,6 +568,7 @@
     }
 
     var recoverWait = Object.create(null);
+    var recoverTries = Object.create(null);
     function scheduleRecover(chan) {
       var key = norm(chan);
       if (!key || recoverWait[key]) return;
@@ -554,9 +576,24 @@
       setTimeout(function () {
         delete recoverWait[key];
         if (published[key] !== undefined) return;
-        if (!identified()) return;
+        if (!identified()) {
+          recoverTries[key] = (recoverTries[key] || 0) + 1;
+          if (recoverTries[key] < 10) scheduleRecover(chan);
+          return;
+        }
         sendPins(chan, 'LIST');
       }, 700);
+    }
+
+    function resetPins() {
+      joinChan = '';
+      queryChan = '';
+      published = Object.create(null);
+      pins = Object.create(null);
+      pending = Object.create(null);
+      heldPins = [];
+      recoverTries = Object.create(null);
+      bump();
     }
 
     function dismiss(chan) {
@@ -1102,20 +1139,22 @@
 
     orbit.on('raw', onRaw);
     scheduleRecover(activeChannel());
+    // 001 emits "connected" AFTER the server may already have autojoined and
+    // ChanServ may already have sent the pinned topics. Clearing here wiped
+    // them until the user left the channel and joined again.
     orbit.on('connected', function () {
-      joinChan = '';
-      queryChan = '';
-      published = Object.create(null);
-      pins = Object.create(null);
-      pending = Object.create(null);
+      flushHeldPins();
+      scheduleRecover(activeChannel() || joinChan);
       bump();
     });
     orbit.on('buffer.active', function () {
+      flushHeldPins();
       scheduleRecover(activeChannel());
       bump();
     });
-    orbit.on('status', function () {
-      scheduleRecover(activeChannel());
+    orbit.on('status', function (st) {
+      if (st === 'connecting' || st === 'closed' || st === 'error' || st === 'sasl-failed') resetPins();
+      else scheduleRecover(activeChannel() || joinChan);
       bump();
     });
   });
