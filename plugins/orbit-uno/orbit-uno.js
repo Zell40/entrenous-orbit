@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 25;
+  var UNO_VER = 26;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
