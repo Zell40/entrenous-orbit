@@ -7,10 +7,13 @@
  * TAGMSG au join (sync / off), NOTICE taguée dans le salon ensuite.
  * Les propositions restent privées : réponses ChanServ, pas de tag salon.
  *
- *   Lecture : uniquement les message-tags (+entrenous.chat/pins) — pas de commande.
+ *   Lecture : message-tags (+entrenous.chat/pins). Si le join a été manqué,
+ *   un LIST ChanServ une seule fois, seulement si l’état du salon est encore inconnu.
  *   Écriture (identifié) : PRIVMSG ChanServ :PINS #salon …
  *     @ ON|OFF|SET|DEL|ACCEPT|REJECT|PENDING   + PROPOSE
- *   Jamais de PINS brut (421) ni de poll STATUS/LIST à chaque changement de salon.
+ *   La gestion (interrupteur, liste, propositions) est dans
+ *   Gestion depuis les services, onglet Sujets épinglés.
+ *   Jamais de PINS brut (421).
  *
  * La croix masque le panneau sur ce navigateur. L’épingle en haut à gauche
  * le rouvre. Un seul sujet est déplié à la fois.
@@ -402,16 +405,32 @@
       var row = body.match(/^(\d+) : (.*) \(par (\S+)\)$/);
       if (row && chan) {
         rememberPin(chan, row[1], row[2], row[3]);
+        if (published[key]) {
+          var liveFr = pinMap(chan);
+          if (!liveFr[row[1]]) liveFr[row[1]] = { text: row[2], nick: row[3] };
+          else if (!liveFr[row[1]].nick) liveFr[row[1]].nick = row[3];
+        }
         bump();
         return;
       }
 
       var status = body.match(/^(\S+): pinned topics are (shown|hidden)/i);
       if (status) {
-        var shown = status[2].toLowerCase() === 'shown';
-        published[norm(status[1])] = shown;
-        if (!shown) pins[norm(status[1])] = {};
-        bump();
+        applyShown(status[1], status[2].toLowerCase() === 'shown');
+        return;
+      }
+      var statusNow = body.match(/^Pinned topics on (\S+) are (shown|hidden)/i);
+      if (statusNow) {
+        pins[norm(statusNow[1])] = {};
+        reserve[norm(statusNow[1])] = {};
+        applyShown(statusNow[1], statusNow[2].toLowerCase() === 'shown');
+        return;
+      }
+      var statusFr = body.match(/^Les sujets épinglés de (\S+) sont (affichés|masqués)/);
+      if (statusFr) {
+        pins[norm(statusFr[1])] = {};
+        reserve[norm(statusFr[1])] = {};
+        applyShown(statusFr[1], statusFr[2] === 'affichés');
         return;
       }
       var toggled = body.match(/^Pinned topics are now (shown|hidden) on (\S+)/i);
@@ -442,7 +461,8 @@
       if (cmd === 'NOTICE' || cmd === 'PRIVMSG') {
         if (/^chanserv$/i.test(String(msg.nick || ''))) {
           var text = (msg.params && msg.params[msg.params.length - 1]) || '';
-          onServiceReply(text);
+          var where = pinChannel(msg);
+          if (!applyPinText(where, plain(text))) onServiceReply(text);
         }
         return;
       }
@@ -450,7 +470,10 @@
         var me = String(orbit.state.nick() || '').toLowerCase();
         var who = String(msg.nick || '').toLowerCase();
         var joined = (msg.params && msg.params[0]) || '';
-        if (me && who === me && isChannelName(joined)) joinChan = joined;
+        if (me && who === me && isChannelName(joined)) {
+          joinChan = joined;
+          scheduleRecover(joined);
+        }
         bump();
         return;
       }
@@ -471,8 +494,69 @@
       if (!published[norm(chan)]) return false;
       if (wantsCard(chan)) return false;
       if (publishedList(chan).length > 0) return true;
-      if (isManager(chan)) return true;
-      return canPropose(chan);
+      return canPropose(chan) && !isManager(chan);
+    }
+
+    function applyShown(chan, shown) {
+      var key = norm(chan);
+      if (!key) return;
+      published[key] = !!shown;
+      if (!shown) pins[key] = {};
+      bump();
+    }
+
+    function applyPinLine(chan, slot, text) {
+      var key = norm(chan);
+      if (!key || !slot || !text) return;
+      published[key] = true;
+      var live = pinMap(chan);
+      if (!live[String(slot)]) live[String(slot)] = { text: text, nick: '' };
+      else live[String(slot)].text = text;
+      bump();
+    }
+
+    /** Notices ChanServ sans tag, ou tag manqué : le texte suffit à afficher. */
+    function applyPinText(chan, body) {
+      if (!chan || !body) return false;
+      if (/^Pinned topics are now shown\.?$/i.test(body) || /^Les sujets épinglés sont maintenant affichés/.test(body)) {
+        applyShown(chan, true);
+        return true;
+      }
+      if (/^Pinned topics are now hidden\.?$/i.test(body) || /^Les sujets épinglés sont maintenant masqués/.test(body)) {
+        applyShown(chan, false);
+        return true;
+      }
+      var en = body.match(/^Pinned topic (\d+):\s*(.*)$/i);
+      if (en) {
+        applyPinLine(chan, en[1], en[2]);
+        return true;
+      }
+      var fr = body.match(/^Sujet épinglé (\d+)\s*:\s*(.*)$/);
+      if (fr) {
+        applyPinLine(chan, fr[1], fr[2]);
+        return true;
+      }
+      var goneEn = body.match(/^Pinned topic (\d+) was removed/i);
+      var goneFr = body.match(/^Le sujet épinglé (\d+) /);
+      if ((goneEn || goneFr) && pins[norm(chan)]) {
+        delete pins[norm(chan)][String((goneEn || goneFr)[1])];
+        bump();
+        return true;
+      }
+      return false;
+    }
+
+    var recoverWait = Object.create(null);
+    function scheduleRecover(chan) {
+      var key = norm(chan);
+      if (!key || recoverWait[key]) return;
+      recoverWait[key] = true;
+      setTimeout(function () {
+        delete recoverWait[key];
+        if (published[key] !== undefined) return;
+        if (!identified()) return;
+        sendPins(chan, 'LIST');
+      }, 700);
     }
 
     function dismiss(chan) {
@@ -674,6 +758,15 @@
         '.opins__prop{display:flex;gap:8px;align-items:flex-start;justify-content:space-between;padding:8px 0;border-top:1px solid var(--border)}',
         '.opins__prop p{margin:0}',
         '.opins__who{color:var(--muted);font-size:.78rem}',
+        '.opins-svc{display:flex;flex-direction:column;gap:.65rem}',
+        '.opins-svc__row{display:flex;align-items:center;justify-content:space-between;gap:.75rem}',
+        '.opins-svc__help{margin:0;color:var(--muted);font-size:.82rem;line-height:1.4}',
+        '.opins-svc__list{display:flex;flex-direction:column;gap:.4rem}',
+        '.opins-svc__item{display:flex;align-items:flex-start;gap:.45rem;padding:.45rem .5rem;border:1px solid var(--border);border-radius:10px}',
+        '.opins-svc__text{flex:1;min-width:0;display:flex;flex-direction:column;gap:.15rem}',
+        '.opins-svc__text small{color:var(--muted)}',
+        '.opins-svc__form{display:flex;flex-direction:column;gap:.4rem}',
+        '.opins-svc__form textarea{width:100%;box-sizing:border-box;border:1px solid var(--border);border-radius:10px;background:var(--bg);color:var(--ink);font:inherit;padding:.45rem .6rem;resize:vertical}',
         '.opins-admin{display:flex;align-items:center;justify-content:space-between;gap:.75rem;margin-top:.75rem;padding-top:.65rem;border-top:1px solid var(--border)}',
         '.opins-admin__lab{position:relative;display:inline-flex;align-items:center;gap:.35rem;min-width:0;margin:0;font-size:.72rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}',
         '.opins-admin__info{display:inline-grid;place-items:center;width:15px;height:15px;padding:0;border:1px solid currentColor;border-radius:50%;background:transparent;color:var(--muted);font:italic 750 .68rem/1 Georgia,serif;letter-spacing:0;text-transform:none;cursor:pointer}',
@@ -752,8 +845,7 @@
       var manager = isManager(chan);
       var voice = canPropose(chan);
       var live = published[key] ? publishedList(chan) : [];
-      var stored = reserveList(chan);
-      var rows = live.length ? live : (manager ? stored : []);
+      var rows = live;
       var proposals = pendingList(key);
       var bytes = utf8len(draft);
       var menuState = useState(false);
@@ -762,7 +854,6 @@
       var actsState = useState('');
       var acts = actsState[0];
       var setActs = actsState[1];
-      var showReserve = manager && !published[key] && rows.length > 0;
 
       var used = Object.create(null);
       rows.forEach(function (row) { used[row.slot] = true; });
@@ -826,40 +917,15 @@
             </div>`;
           })}</div>
           <div class="opins__head">
-            ${manager ? (published[key]
-              ? html`<button type="button" class="opins__quiet" title=${pick({ fr: 'Désactiver', en: 'Turn off' })} aria-label=${pick({ fr: 'Désactiver', en: 'Turn off' })} onClick=${function () { sendPins(chan, 'OFF'); }}>${iconPower(15)}</button>`
-              : html`<button type="button" class="opins__quiet is-off" title=${pick({ fr: 'Activer', en: 'Turn on' })} aria-label=${pick({ fr: 'Activer', en: 'Turn on' })} onClick=${function () { sendPins(chan, 'ON'); }}>${iconPower(15)}</button>`) : null}
             <span class="opins__title">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}</span>
             <span class="opins__count">${rows.length}</span>
             <span class="opins__spacer"></span>
-            <div class="opins__tools">
-              ${manager ? html`<button type="button" class=${'opins__tool' + (creating ? ' is-on' : '')} title=${pick({ fr: 'Nouveau sujet', en: 'New topic' })} aria-label=${pick({ fr: 'Nouveau sujet', en: 'New topic' })} onClick=${openCreate}>${iconWrite(16)}</button>` : null}
-              ${manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'pending' ? ' is-on' : '')} title=${pick({ fr: 'Propositions', en: 'Proposals' })} aria-label=${pick({ fr: 'Propositions', en: 'Proposals' })} onClick=${function () { var open = sheet !== 'pending'; setSheet(open ? 'pending' : ''); if (open) askPending(chan); }}>${iconInbox(16)}${proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
-              ${voice && !manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'propose' ? ' is-on' : '')} title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}</button>` : null}
-            </div>
-            ${(manager || (voice && !manager)) ? html`<button type="button" class=${'opins__tool opins__more' + (menu ? ' is-on' : '')} title=${pick({ fr: 'Actions', en: 'Actions' })} aria-label=${pick({ fr: 'Actions', en: 'Actions' })} aria-expanded=${menu} onClick=${function () { setMenu(!menu); }}>${iconDots(16)}${manager && proposals.length ? html`<span class="opins__badge">${proposals.length}</span>` : null}</button>` : null}
+            ${voice && !manager ? html`<button type="button" class=${'opins__tool' + (sheet === 'propose' ? ' is-on' : '')} title=${pick({ fr: 'Proposer', en: 'Propose' })} aria-label=${pick({ fr: 'Proposer', en: 'Propose' })} onClick=${function () { setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}</button>` : null}
             <button type="button" class="opins__x" onClick=${function () { dismiss(chan); }} title=${pick({ fr: 'Masquer', en: 'Hide' })} aria-label=${pick({ fr: 'Masquer les sujets épinglés', en: 'Hide pinned topics' })}>${iconX(15)}</button>
           </div>
-          ${menu ? html`<div class="opins__menu">
-            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); sendPins(chan, published[key] ? 'OFF' : 'ON'); }}>${iconPower(15)}<span>${published[key] ? pick({ fr: 'Désactiver', en: 'Turn off' }) : pick({ fr: 'Activer', en: 'Turn on' })}</span></button>` : null}
-            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); openCreate(); }}>${iconWrite(16)}<span>${pick({ fr: 'Nouveau sujet', en: 'New topic' })}</span></button>` : null}
-            ${manager ? html`<button type="button" onClick=${function () { setMenu(false); var open = sheet !== 'pending'; setSheet(open ? 'pending' : ''); if (open) askPending(chan); }}>${iconInbox(16)}<span>${pick({ fr: 'Propositions', en: 'Proposals' })}${proposals.length ? ' ' + proposals.length : ''}</span></button>` : null}
-            ${voice && !manager ? html`<button type="button" onClick=${function () { setMenu(false); setSheet(sheet === 'propose' ? '' : 'propose'); }}>${iconPlus(16)}<span>${pick({ fr: 'Proposer', en: 'Propose' })}</span></button>` : null}
-          </div>` : null}
           ${note[key] ? html`<p class=${'opins__note' + (noteOk[key] ? ' opins__note--ok' : '')}>${note[key]}</p>` : null}
-          ${waiting[key] ? html`<p class="opins__note">${pick({ fr: 'En attente : le salon n’est pas encore publié.', en: 'Waiting: this channel is not published yet.' })}</p>` : null}
-          ${showReserve ? html`<p class="opins__note">${pick({ fr: 'Ces sujets ne sont pas encore visibles du salon.', en: 'These topics are not visible to the channel yet.' })}</p>` : null}
-          ${!published[key] && manager && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Les sujets épinglés sont éteints sur ce salon.', en: 'Pinned topics are off in this channel.' })}</p>` : null}
           ${published[key] && !rows.length ? html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>` : null}
           ${rows.length ? html`<div class="opins__list">${rows.map(function (row) {
-            function editBtn() {
-              return html`<button type="button" class=${'opins__mini' + (sheet === 'write' && editing === row.slot ? ' is-on' : '')} title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { openEdit(row); }}>${iconWrite(15)}</button>`;
-            }
-            function delBtn() {
-              return confirm === row.slot
-                ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); setActs(''); }}>${iconCheck(15)}</button>`
-                : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`;
-            }
             return html`<div class="opins__item" key=${row.slot}>
               <div class="opins__line">
                 <div class="opins__sum">
@@ -867,36 +933,12 @@
                   <span class="opins__clip">${row.text}</span>
                   ${row.nick ? html`<span class="opins__by">${row.nick}</span>` : null}
                 </div>
-                ${manager ? html`<div class="opins__rowacts">${editBtn()}${delBtn()}</div>` : null}
               </div>
-              ${(row.nick || manager) ? html`<div class="opins__body">
-                ${row.nick ? html`<span class="opins__by--fold">${row.nick}</span>` : html`<span class="opins__by--fold"></span>`}
-                ${manager ? html`<div class="opins__phoneacts">
-                  ${acts === row.slot ? html`${editBtn()}${delBtn()}` : html`<button type="button" class="opins__mini" title=${pick({ fr: 'Actions du sujet', en: 'Topic actions' })} aria-label=${pick({ fr: 'Actions du sujet', en: 'Topic actions' })} onClick=${function () { setActs(row.slot); }}>${iconDots(16)}</button>`}
-                </div>` : null}
+              ${row.nick ? html`<div class="opins__body">
+                <span class="opins__by--fold">${row.nick}</span>
               </div>` : null}
             </div>`;
           })}</div>` : null}
-          ${sheet === 'write' && manager ? (writeSlot ? html`<form class="opins__composer" onSubmit=${function (event) {
-            event.preventDefault();
-            if (!draft.trim() || bytes > MAXTEXT || !writeSlot) return;
-            sendText(chan, 'SET ' + writeSlot, draft);
-            setDraft('');
-            setEditing('');
-            setSheet('');
-          }}>
-            ${editing || free.length < 2
-              ? html`<span class="opins__slot" title=${pick({ fr: 'Emplacement', en: 'Slot' })}>${writeSlot}</span>`
-              : html`<div class="opins__slots">${free.map(function (n) {
-                return html`<button type="button" class=${'opins__slotpick' + (writeSlot === n ? ' is-on' : '')} key=${n} title=${pick({ fr: 'Emplacement', en: 'Slot' }) + ' ' + n} aria-label=${pick({ fr: 'Emplacement', en: 'Slot' }) + ' ' + n} onClick=${function () { setSlot(n); }}>${n}</button>`;
-              })}</div>`}
-            ${fieldBox(
-              editing ? pick({ fr: 'Modifier le sujet', en: 'Edit the topic' }) : pick({ fr: 'Nouveau sujet', en: 'New topic' }),
-              iconCheck(16),
-              editing ? pick({ fr: 'Enregistrer', en: 'Save' }) : pick({ fr: 'Publier', en: 'Publish' }),
-              !!(draft.trim() && bytes <= MAXTEXT)
-            )}
-          </form>` : html`<p class="opins__hint">${pick({ fr: 'Tous les emplacements sont pris. Modifiez un sujet avec son icône.', en: 'Every slot is taken. Edit a topic with its icon.' })}</p>`) : null}
           ${sheet === 'propose' && voice && !manager ? html`<form class="opins__composer" onSubmit=${function (event) {
             event.preventDefault();
             if (!draft.trim() || bytes > MAXTEXT || !published[key]) return;
@@ -911,69 +953,119 @@
               !!(draft.trim() && bytes <= MAXTEXT && published[key])
             )}
           </form>` : null}
-          ${sheet === 'pending' && manager ? html`<div class="opins__form">
-            ${proposals.length ? proposals.map(function (item) {
-              return html`<div class="opins__prop" key=${item.id}>
-                <p><span class="opins__who">${item.nick ? pick({ fr: 'par', en: 'by' }) + ' ' + item.nick : pick({ fr: 'pseudo inconnu', en: 'unknown nick' })}</span><br />${item.text}</p>
-                <div class="opins__row">
-                  <button type="button" class="opins__mini is-ok" title=${pick({ fr: 'Accepter', en: 'Accept' })} aria-label=${pick({ fr: 'Accepter', en: 'Accept' })} onClick=${function () { sendPins(chan, 'ACCEPT ' + item.id); }}>${iconCheck(16)}</button>
-                  <button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Refuser', en: 'Reject' })} aria-label=${pick({ fr: 'Refuser', en: 'Reject' })} onClick=${function () { sendPins(chan, 'REJECT ' + item.id); }}>${iconX(15)}</button>
-                </div>
-              </div>`;
-            }) : html`<p class="opins__empty">${pick({ fr: 'Aucune proposition en attente.', en: 'No proposal waiting.' })}</p>`}
-          </div>` : null}
         </section>
       </div>`;
     }
 
-    function PinsAdminSwitch() {
-      useSyncExternalStore(subscribe, getRev, getRev);
-      var chan = activeChannel();
-      var hoverState = useState(false);
-      var hover = hoverState[0];
-      var setHover = hoverState[1];
-      var lockState = useState(false);
-      var locked = lockState[0];
-      var setLocked = lockState[1];
-      var tip = hover || locked;
-      useEffect(function () {
-        if (!locked) return undefined;
-        function close(event) {
-          var node = event.target;
-          if (node && node.closest && node.closest('.opins-admin__info, .opins-admin__tip')) return;
-          setLocked(false);
-        }
-        document.addEventListener('pointerdown', close);
-        return function () { document.removeEventListener('pointerdown', close); };
-      }, [locked]);
-      if (!chan || !isManager(chan)) return null;
+    function PinsAdmin(props) {
+      var chan = props.chan;
       var key = norm(chan);
+      useSyncExternalStore(subscribe, getRev, getRev);
+      var draftState = useState('');
+      var draft = draftState[0];
+      var setDraft = draftState[1];
+      var slotState = useState('1');
+      var slot = slotState[0];
+      var setSlot = slotState[1];
+      var editState = useState('');
+      var editing = editState[0];
+      var setEditing = editState[1];
+      var confirmState = useState('');
+      var confirm = confirmState[0];
+      var setConfirm = confirmState[1];
+      useEffect(function () {
+        if (!chan || !identified()) return undefined;
+        sendPins(chan, 'LIST');
+        askPending(chan);
+        return undefined;
+      }, [chan]);
       var on = !!published[key];
-      var help = pick({
-        fr: 'Messages courts affichés en haut du salon, sous le thème, visibles par tout le monde. Les opérateurs les écrivent, les voix peuvent en proposer. Ils ne remplacent pas le thème.',
-        en: 'Short notes shown at the top of the channel, under the theme, visible to everyone. Operators write them, voiced users can propose one. They do not replace the theme.',
-      });
-      return html`<div class="opins-admin">
-        <span class="opins-admin__lab">${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })}
-          <button type="button" class=${'opins-admin__info' + (tip ? ' is-on' : '')} aria-label=${pick({ fr: 'À propos des sujets épinglés', en: 'About pinned topics' })} aria-expanded=${tip} onPointerEnter=${function (event) { if (event.pointerType !== 'touch') setHover(true); }} onPointerLeave=${function (event) { if (event.pointerType !== 'touch') setHover(false); }} onClick=${function (event) { event.preventDefault(); event.stopPropagation(); setLocked(!locked); }}>i</button>
-          ${tip ? html`<span class="opins-admin__tip" role="tooltip">${help}</span>` : null}
-        </span>
-        <button type="button" class=${'switch' + (on ? ' is-on' : '')} role="switch" aria-checked=${on} aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })} onClick=${function () {
-          if (on) {
-            published[key] = false;
-            pins[key] = {};
-            forced[key] = false;
-            bump();
-            sendPins(chan, 'OFF');
-            return;
-          }
-          published[key] = true;
-          reopen(chan);
-          sendPins(chan, 'ON');
+      var rows = on ? publishedList(chan) : reserveList(chan);
+      var proposals = pendingList(key);
+      var used = Object.create(null);
+      rows.forEach(function (row) { used[row.slot] = true; });
+      var free = [];
+      for (var i = 1; i <= maxPins(); i++) {
+        var n = String(i);
+        if (!used[n]) free.push(n);
+      }
+      var writeSlot = editing || (free.indexOf(slot) !== -1 ? slot : (free[0] || editing || ''));
+      var bytes = utf8len(draft);
+      return html`<div class="opins-svc">
+        <div class="opins-svc__row">
+          <span>${pick({ fr: 'Afficher les sujets épinglés', en: 'Show pinned topics' })}</span>
+          <button type="button" class=${'switch' + (on ? ' is-on' : '')} role="switch" aria-checked=${on} aria-label=${pick({ fr: 'Sujets épinglés', en: 'Pinned topics' })} onClick=${function () {
+            if (on) {
+              sendPins(chan, 'OFF');
+              return;
+            }
+            reopen(chan);
+            sendPins(chan, 'ON');
+          }}>
+            <span class="switch__dot"></span>
+          </button>
+        </div>
+        <p class="opins-svc__help">${pick({
+          fr: 'Messages courts affichés en haut du salon, sous le thème. Ils ne remplacent pas le thème.',
+          en: 'Short notes shown at the top of the channel, under the topic. They do not replace the topic.',
+        })}</p>
+        ${note[key] ? html`<p class=${'opins__note' + (noteOk[key] ? ' opins__note--ok' : '')}>${note[key]}</p>` : null}
+        ${!on ? html`<p class="opins__note">${pick({ fr: 'Ces sujets sont masqués : le salon ne les voit pas.', en: 'These topics are hidden: the channel does not see them.' })}</p>` : null}
+        ${rows.length ? html`<div class="opins-svc__list">${rows.map(function (row) {
+          return html`<div class="opins-svc__item" key=${row.slot}>
+            <span class="opins__slot">${row.slot}</span>
+            <span class="opins-svc__text">${row.text}${row.nick ? html`<small>${row.nick}</small>` : null}</span>
+            <button type="button" class="opins__mini" title=${pick({ fr: 'Modifier', en: 'Edit' })} aria-label=${pick({ fr: 'Modifier', en: 'Edit' })} onClick=${function () { setEditing(row.slot); setSlot(row.slot); setDraft(row.text || ''); }}>${iconWrite(15)}</button>
+            ${confirm === row.slot
+              ? html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} aria-label=${pick({ fr: 'Confirmer la suppression', en: 'Confirm delete' })} onClick=${function () { sendPins(chan, 'DEL ' + row.slot); setConfirm(''); }}>${iconCheck(15)}</button>`
+              : html`<button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Supprimer', en: 'Delete' })} aria-label=${pick({ fr: 'Supprimer', en: 'Delete' })} onClick=${function () { setConfirm(row.slot); }}>${iconTrash(15)}</button>`}
+          </div>`;
+        })}</div>` : html`<p class="opins__empty">${pick({ fr: 'Aucun sujet épinglé.', en: 'No pinned topic.' })}</p>`}
+        ${writeSlot ? html`<form class="opins-svc__form" onSubmit=${function (event) {
+          event.preventDefault();
+          if (!draft.trim() || bytes > MAXTEXT || !writeSlot) return;
+          sendText(chan, 'SET ' + writeSlot, draft);
+          setDraft('');
+          setEditing('');
         }}>
-          <span class="switch__dot"></span>
-        </button>
+          <div class="opins__slots">${(editing ? [editing] : free).map(function (n) {
+            return html`<button type="button" class=${'opins__slotpick' + (writeSlot === n ? ' is-on' : '')} key=${n} onClick=${function () { if (!editing) setSlot(n); }}>${n}</button>`;
+          })}</div>
+          <textarea rows="2" maxlength=${MAXTEXT} value=${draft} placeholder=${editing ? pick({ fr: 'Modifier le sujet', en: 'Edit the topic' }) : pick({ fr: 'Nouveau sujet', en: 'New topic' })} onInput=${function (event) { setDraft(event.target.value); }} />
+          <button type="submit" class="ocs-btn ocs-btn--primary" disabled=${!(draft.trim() && bytes <= MAXTEXT)}>${editing ? pick({ fr: 'Enregistrer', en: 'Save' }) : pick({ fr: 'Publier', en: 'Publish' })}</button>
+        </form>` : html`<p class="opins__hint">${pick({ fr: 'Tous les emplacements sont pris.', en: 'Every slot is taken.' })}</p>`}
+        <p class="opins-svc__help">${pick({ fr: 'Propositions', en: 'Proposals' })}</p>
+        ${proposals.length ? proposals.map(function (item) {
+          return html`<div class="opins__prop" key=${item.id}>
+            <p><span class="opins__who">${item.nick || ''}</span><br />${item.text}</p>
+            <div class="opins__row">
+              <button type="button" class="opins__mini is-ok" title=${pick({ fr: 'Accepter', en: 'Accept' })} aria-label=${pick({ fr: 'Accepter', en: 'Accept' })} onClick=${function () { sendPins(chan, 'ACCEPT ' + item.id); }}>${iconCheck(16)}</button>
+              <button type="button" class="opins__mini is-danger" title=${pick({ fr: 'Refuser', en: 'Reject' })} aria-label=${pick({ fr: 'Refuser', en: 'Reject' })} onClick=${function () { sendPins(chan, 'REJECT ' + item.id); }}>${iconX(15)}</button>
+            </div>
+          </div>`;
+        }) : html`<p class="opins__empty">${pick({ fr: 'Aucune proposition en attente.', en: 'No proposal waiting.' })}</p>`}
       </div>`;
+    }
+
+    function PinsAdminHost() {
+      useSyncExternalStore(subscribe, getRev, getRev);
+      var nodeState = useState(null);
+      var node = nodeState[0];
+      var setNode = nodeState[1];
+      useEffect(function () {
+        function sync() {
+          var next = document.getElementById('ocs-pins-admin');
+          setNode(function (prev) { return prev === next ? prev : next; });
+        }
+        sync();
+        var obs = new MutationObserver(sync);
+        obs.observe(document.body, { childList: true, subtree: true });
+        return function () { obs.disconnect(); };
+      }, []);
+      if (!node || !node.isConnected) return null;
+      var chan = node.getAttribute('data-chan') || '';
+      if (!chan) return null;
+      return orbit.ReactDOM.createPortal(html`<${PinsAdmin} key=${norm(chan)} chan=${chan} />`, node);
     }
 
     function PinsOverlay() {
@@ -1000,7 +1092,7 @@
 
     injectCss();
     orbit.addUi('overlay', function () { return html`<${PinsOverlay} />`; });
-    orbit.addUi('chanadmin_topic', function () { return html`<${PinsAdminSwitch} />`; });
+    orbit.addUi('overlay', function () { return html`<${PinsAdminHost} />`; });
     orbit.addMessageFilter(function (message) {
       if (!message) return false;
       var cmd = String(message.command || '').toUpperCase();
@@ -1009,6 +1101,7 @@
     });
 
     orbit.on('raw', onRaw);
+    scheduleRecover(activeChannel());
     orbit.on('connected', function () {
       joinChan = '';
       queryChan = '';
@@ -1017,7 +1110,13 @@
       pending = Object.create(null);
       bump();
     });
-    orbit.on('buffer.active', function () { bump(); });
-    orbit.on('status', function () { bump(); });
+    orbit.on('buffer.active', function () {
+      scheduleRecover(activeChannel());
+      bump();
+    });
+    orbit.on('status', function () {
+      scheduleRecover(activeChannel());
+      bump();
+    });
   });
 })();

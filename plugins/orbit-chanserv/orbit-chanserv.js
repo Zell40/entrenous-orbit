@@ -8,7 +8,7 @@
  * Salon enregistré → commandes filtrées (VOP/HOP/AOP/SOP/fondateur) + bot.
  *
  * config.json:
- *   "plugins": [".../orbit-chanserv/orbit-chanserv.js?v=107"]
+ *   "plugins": [".../orbit-chanserv/orbit-chanserv.js?v=109"]
  *   "chanserv": { "kickReason": "Vous n'êtes pas le bienvenu sur ce salon" }
  *
  * INFO / STATUS / BOTLIST / ACCESS / ENTRYMSG: JSON-RPC Anope via chanserv-rpc.php (pas de MP).
@@ -2177,6 +2177,7 @@
       else if (name === 'bot') kids = [p('M12 8V4H8'), h('rect', { key: 'r', x: 4, y: 8, width: 16, height: 12, rx: 2 }), p('M2 14h2'), p('M20 14h2'), p('M15 13v2'), p('M9 13v2')];
       else if (name === 'hash') kids = [l(4, 9, 20, 9), l(4, 15, 20, 15), l(10, 3, 8, 21), l(16, 3, 14, 21)];
       else if (name === 'topic') kids = [p('M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z')];
+      else if (name === 'pin') kids = [p('M9 4h6l-.8 5.2 2.3 2.3H7.5l2.3-2.3z'), l(12, 12, 12, 20)];
       else if (name === 'info') kids = [c(12, 12, 10), p('M12 16v-4'), p('M12 8h.01')];
       else if (name === 'plus') kids = [c(12, 12, 10), p('M8 12h8'), p('M12 8v8')];
       else if (name === 'list') kids = [p('M8 6h13'), p('M8 12h13'), p('M8 18h13'), c(4, 6, 1.1, 'currentColor'), c(4, 12, 1.1, 'currentColor'), c(4, 18, 1.1, 'currentColor')];
@@ -3454,12 +3455,14 @@
       if (tab === 'salon') tab = 'info';
       if (tab === 'sujet') tab = 'topic';
       var showTopic = s.registered === true && can(ACCESS_RANK.aop);
+      var showPins = showTopic;
       var showModes = s.registered === true && can(ACCESS_RANK.aop);
       var showBans = s.registered === true && can(ACCESS_RANK.hop);
       var showAccess = s.registered === true && can(ACCESS_RANK.sop);
       var showSet = s.registered === true && can(ACCESS_RANK.sop);
       var showDivers = s.registered === true && can(ACCESS_RANK.aop);
       if (tab === 'topic' && !showTopic) tab = 'info';
+      if (tab === 'pins' && !showPins) tab = 'info';
       if (tab === 'modes' && !showModes) tab = 'info';
       if (tab === 'bans' && !showBans) tab = 'info';
       if (tab === 'access' && !showAccess) tab = 'info';
@@ -3572,6 +3575,7 @@
         }
         tabBtn('info', 'info', 'Info', true);
         tabBtn('topic', 'topic', 'Topic', showTopic);
+        tabBtn('pins', 'pin', pick('Sujets épinglés', 'Pinned topics'), showPins);
         tabBtn('modes', 'cog', pick('Modes', 'Modes'), showModes);
         tabBtn('bans', 'ban', pick('Bans', 'Bans'), showBans);
         tabBtn('access', 'users', pick('Accès', 'Access'), showAccess);
@@ -3761,6 +3765,10 @@
                 labeled('novoice', pick('Tout vider', 'Clear all')))
             ));
           }
+        }
+
+        if (tab === 'pins' && showPins) {
+          body.push(h('div', { id: 'ocs-pins-admin', className: 'ocs-pins', 'data-chan': ch }));
         }
 
         if (tab === 'modes' && showModes) {
