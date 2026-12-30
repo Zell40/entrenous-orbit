@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 4;
+  var BORNES_VER = 5;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1116,11 +1116,26 @@
         '<span style="width:' + (n / 10) + '%"></span><b>' + n + ' km</b></div>';
     }
 
+    function tableauHtml(player) {
+      var battle = player.status || 'RedLight';
+      var piles = '<div class="obn-tableau__pile"><small>' +
+        escHtml(pick({ fr: 'Bataille', en: 'Battle' })) + '</small>' +
+        cardHtml(battle) + '</div>';
+      if (player.limited) {
+        piles += '<div class="obn-tableau__pile"><small>' +
+          escHtml(pick({ fr: 'Vitesse', en: 'Speed' })) + '</small>' +
+          cardHtml('MaxSpeed') + '</div>';
+      }
+      (player.bottes || []).forEach(function (botte) {
+        piles += '<div class="obn-tableau__pile"><small>' +
+          escHtml(pick({ fr: 'Botte', en: 'Safety' })) + '</small>' +
+          cardHtml(botte) + '</div>';
+      });
+      return '<div class="obn-tableau">' + piles + '</div>';
+    }
+
     function playerCardHtml(player, opts) {
       opts = opts || {};
-      var bottes = (player.bottes || []).map(function (b) {
-        return '<span class="obn-botte">' + escHtml(cardInfo(b).short) + '</span>';
-      }).join('');
       return '<article class="obn-seat' + (opts.turn ? ' obn-seat--turn' : '') + (opts.me ? ' obn-seat--me' : '') +
         (opts.seat ? ' obn-seat--' + opts.seat : '') +
         (opts.target ? ' obn-seat--pick' : '') + '"' +
@@ -1134,7 +1149,7 @@
         '<p>' + escHtml(statusLabel(player.status)) +
         (player.limited ? ' · ' + escHtml(pick({ fr: 'limité 50', en: 'limited 50' })) : '') +
         '</p>' +
-        (bottes ? '<div class="obn-bottes">' + bottes + '</div>' : '') +
+        tableauHtml(player) +
         '</article>';
     }
 
@@ -1188,11 +1203,14 @@
       } else if (modalKind === 'rules') {
         body = '<h3>' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</h3>' +
           '<ul class="obn-modal__list">' +
-          '<li>Le but est d’atteindre exactement 1000 km. S’il n’y a qu’un joueur, une IA peut prendre la place du second.</li>' +
-          '<li>Un feu vert est nécessaire pour rouler. Au-delà de 1000 km, le joueur est éliminé.</li>' +
-          '<li>Les attaques visent un autre joueur. Une botte en main peut contrer l’attaque : c’est un coup fourré.</li>' +
-          '<li>Une botte posée rapporte 100 km et protège ensuite.</li>' +
-          '<li>La limite de vitesse empêche de jouer 75, 100 ou 200 tant qu’une fin de limite n’est pas posée.</li>' +
+          '<li>Le but est d’atteindre exactement 1000 km. Au-delà, le joueur est éliminé. S’il n’y a qu’un joueur, une IA peut prendre la place du second.</li>' +
+          '<li>Au début du tour, on pioche. Ensuite on joue une carte, ou on en jette une.</li>' +
+          '<li>Pour avancer, il faut être en feu vert. On part en feu rouge : il faut d’abord poser un feu vert.</li>' +
+          '<li>Feu rouge, accident, crevaison et panne ne visent qu’un joueur déjà en feu vert, et seulement s’il n’a pas la botte correspondante déjà posée.</li>' +
+          '<li>La limite 50 peut viser n’importe quel adversaire pas encore limité. Tant qu’elle est posée, 75, 100 et 200 sont refusés.</li>' +
+          '<li>Après accident, crevaison ou panne : d’abord la parade, puis un feu vert. Le feu rouge se lève directement avec un feu vert.</li>' +
+          '<li>Une botte se pose à tout moment : +100 km, et elle reste visible. En main, elle peut contrer l’attaque : coup fourré, bonus, puis le joueur saute son prochain tour.</li>' +
+          '<li>Prioritaire posée : plus de feu rouge ni de limite, et on repart sans reposer de feu vert.</li>' +
           '</ul>';
       } else if (modalKind === 'settings') {
         var size = cardSize(orbit);
@@ -1525,7 +1543,7 @@
         '.obn-arena{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}',
         '.obn-opps{position:absolute;inset:0;z-index:3;pointer-events:none}',
         '.obn-seat{background:rgba(8,32,51,.88);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:.4rem .5rem;pointer-events:auto}',
-        '.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{position:absolute;min-width:8.4rem;max-width:12.5rem}',
+        '.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{position:absolute;min-width:9.2rem;max-width:14.5rem}',
         '.obn-seat--top{top:.45rem;left:50%;transform:translateX(-50%)}',
         '.obn-seat--left{left:.45rem;top:46%;transform:translateY(-50%)}',
         '.obn-seat--right{right:.45rem;top:46%;transform:translateY(-50%)}',
@@ -1540,12 +1558,16 @@
         '.obn-meter{position:relative;height:1.05rem;margin-top:.28rem;border-radius:999px;background:#082033;overflow:hidden}',
         '.obn-meter span{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#fbbf24)}',
         '.obn-meter b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.7rem}',
-        '.obn-bottes{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.25rem}',
-        '.obn-botte{font-size:.66rem;font-weight:800;padding:.08rem .38rem;border-radius:999px;background:#854d0e;color:#fde68a}',
+        '.obn-tableau{display:flex;flex-wrap:wrap;gap:.22rem;margin-top:.3rem;align-items:flex-end}',
+        '.obn-tableau__pile{display:flex;flex-direction:column;align-items:center;gap:.08rem}',
+        '.obn-tableau__pile small{font-size:.52rem;font-weight:800;opacity:.75;letter-spacing:.03em}',
+        '.obn-tableau .obn-card{--cw:34px;--ch:48px;border-width:1px;border-radius:6px;padding:.06rem;box-shadow:0 2px 6px rgba(0,0,0,.28)}',
+        '.obn-tableau .obn-card__banner,.obn-tableau .obn-card__name{display:none}',
+        '.obn-seat--me .obn-tableau .obn-card{--cw:42px;--ch:60px}',
         '.obn-felt{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;padding:.6rem;box-sizing:border-box}',
-        '.obn-arena--1 .obn-felt{padding-top:6.6rem}',
+        '.obn-arena--1 .obn-felt{padding-top:8.8rem}',
         '.obn-arena--2 .obn-felt,.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-left:9rem;padding-right:9rem}',
-        '.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-top:6.4rem}',
+        '.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-top:8.4rem}',
         '.obn-piles{display:flex;gap:1.1rem;align-items:flex-end;justify-content:center}',
         '.obn-pile{display:flex;flex-direction:column;align-items:center;gap:.28rem}',
         '.obn-pile__label,.obn-lastnote,.obn-hint,.obn-clockline{margin:0;font-weight:700;text-align:center}',
@@ -1583,7 +1605,7 @@
         '.obn-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
         '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
         '.obn-set__opts{display:flex;gap:.35rem}',
-        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.6rem;max-width:8.4rem;padding:.28rem .34rem}.obn-arena--1 .obn-felt{padding-top:5.6rem}.obn-arena--2 .obn-felt{padding-top:5.8rem;padding-left:.5rem;padding-right:.5rem}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:100%}}',
+        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.6rem;max-width:8.4rem;padding:.28rem .34rem}.obn-arena--1 .obn-felt{padding-top:7.6rem}.obn-arena--2 .obn-felt{padding-top:7.4rem;padding-left:.5rem;padding-right:.5rem}.obn-tableau .obn-card{--cw:28px;--ch:40px}.obn-seat--me .obn-tableau .obn-card{--cw:34px;--ch:48px}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:100%}}',
         '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
     }
