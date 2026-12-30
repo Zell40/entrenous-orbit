@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 37;
+  var UNO_VER = 39;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1798,7 +1798,7 @@
       return '<div class="ouno-by">' +
         '<span class="ouno-by__par">' + escHtml(pick({ fr: 'par', en: 'by' })) + '</span>' +
         '<span class="ouno-by__logo">' +
-          '<img src="/app/plugins/third/orbit-uno/assets/logo-mark.png" alt="">' +
+          '<span class="ouno-by__mark"><img src="/app/plugins/third/orbit-uno/assets/logo-mark.png" alt=""></span>' +
           '<span class="ouno-by__name">EntreNous</span>' +
           '<span class="ouno-by__chat">.chat</span>' +
         '</span></div>';
@@ -1895,7 +1895,7 @@
       var handHtml = (hand || []).map(function (card, idx) {
         var ok = hints && myTurn && !game.pick && canPlay(card, game, hand);
         return cardHtml(card, {
-          act: myTurn && !game.pick ? 'play' : '',
+          act: inGame && game.phase === 'play' && !game.pick ? 'play' : '',
           card: card,
           playable: ok,
           dim: hints && myTurn && !game.pick && !ok
@@ -2079,8 +2079,9 @@
         '.ouno-idle__logo{font-size:clamp(2.4rem,8vw,4.4rem);font-weight:900;letter-spacing:.12em;color:#FFD100;-webkit-text-stroke:3px #111;paint-order:stroke fill;text-shadow:4px 4px 0 #111}',
         '.ouno-brand{display:flex;align-items:center;justify-content:center;gap:.55rem .7rem;flex-wrap:wrap}',
         '.ouno-by{display:inline-flex;align-items:center;gap:.28rem;color:#dbeafe;font-size:.78rem;font-weight:700;line-height:1}',
-        '.ouno-by__logo{display:inline-flex;align-items:center;gap:.18rem}',
-        '.ouno-by__logo img{width:22px;height:24px;object-fit:contain;display:block}',
+        '.ouno-by__logo{display:inline-flex;align-items:center;gap:.22rem}',
+        '.ouno-by__mark{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;background:#fff;border-radius:8px;box-shadow:0 1px 0 rgba(255,255,255,.35),0 2px 6px rgba(0,0,0,.28);flex:0 0 auto}',
+        '.ouno-by__mark img,.ouno-by__logo img{width:22px;height:24px;object-fit:contain;display:block}',
         '.ouno-by__name{font-style:italic;font-weight:800;color:#93c5fd;letter-spacing:-.03em}',
         '.ouno-by__chat{font-style:normal;font-weight:800;font-size:.72em;color:#fff;background:#1d4ed8;border-radius:.4rem .4rem .4rem .12rem;padding:.08rem .28rem .1rem}',
         '.ouno-idle__ask{margin:0;font-size:clamp(1.4rem,3.6vw,2rem);font-weight:900;color:#FFD100;letter-spacing:.02em;text-shadow:2px 2px 0 #111}',
@@ -2206,7 +2207,7 @@
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
         '@keyframes ouno-closeup{0%{opacity:0;transform:scale(.55)}16%{opacity:1;transform:scale(1.04)}28%{transform:scale(1)}74%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.94)}}',
         '@media (max-width:720px){.ouno-handwrap{padding-left:.28rem;padding-right:.28rem}.ouno-hand{--ouno-shift:-16px;overflow-x:hidden;padding-left:.2rem;padding-right:.2rem;min-height:128px}.ouno-hand .ouno-card{--cw:70px;--ch:104px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-opp--left{left:.65rem}.ouno-opp--right{right:.65rem}.ouno-arena--2 .ouno-opp--left,.ouno-arena--2 .ouno-opp--right{top:.55rem;transform:none}.ouno-arena--2 .ouno-felt{padding-top:7.6rem;padding-left:.7rem;padding-right:.7rem}.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:7.1rem;padding-right:7.1rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
-        '@media (max-width:720px){.ouno-gagne{font-size:clamp(2.4rem,14vw,3.4rem)}.ouno-gagne--other{font-size:clamp(1.45rem,7vw,2rem)}.ouno-again{font-size:1.4rem}.ouno-next{min-height:5.6rem}.ouno-idle--win,.ouno-idle--loss{gap:.55rem;padding:.8rem}.ouno-welcome{height:7.6rem}.ouno-welcome .ouno-card{--cw:58px;--ch:86px;margin-left:-24px}.ouno-idle__ask{font-size:1.35rem}.ouno-btn--start{font-size:.95rem;padding:.62rem 1rem}.ouno-by{font-size:.72rem}.ouno-by__logo img{width:18px;height:20px}}',
+        '@media (max-width:720px){.ouno-gagne{font-size:clamp(2.4rem,14vw,3.4rem)}.ouno-gagne--other{font-size:clamp(1.45rem,7vw,2rem)}.ouno-again{font-size:1.4rem}.ouno-next{min-height:5.6rem}.ouno-idle--win,.ouno-idle--loss{gap:.55rem;padding:.8rem}.ouno-welcome{height:7.6rem}.ouno-welcome .ouno-card{--cw:58px;--ch:86px;margin-left:-24px}.ouno-idle__ask{font-size:1.35rem}.ouno-btn--start{font-size:.95rem;padding:.62rem 1rem}.ouno-by{font-size:.72rem}.ouno-by__mark{width:26px;height:26px;border-radius:7px}.ouno-by__mark img,.ouno-by__logo img{width:18px;height:20px}}',
         '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-drawfx__label,.ouno-btn--pass,.ouno-btn--start,.ouno-drawfx__show,.ouno-sparkles i,.ouno-gagne{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-btn--pass,.ouno-btn--start,.ouno-gagne{transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}.ouno-sparkles i{opacity:.7}}'
       ].join('');
     }
@@ -2394,6 +2395,19 @@
         if (act === 'draw') { sendCmd(orbit, buffer, 'draw'); return; }
         if (act === 'pass') { sendCmd(orbit, buffer, 'pass'); return; }
         if (act === 'play') {
+          var live = getChannelState(buffer);
+          var mine = myNickKey(orbit);
+          var myTurnNow = live.phase === 'play' && String(live.turn || '').toLowerCase() === mine && !live.paused && !live.pick;
+          if (!myTurnNow) {
+            if (live.phase === 'play' && !live.paused && String(live.turn || '').toLowerCase() !== mine) {
+              var waitText = pick({
+                fr: 'Ce n’est pas à ton tour de jouer.',
+                en: 'It is not your turn to play.'
+              });
+              patchChannel(buffer, { block: waitText, toast: waitText });
+            }
+            return;
+          }
           var card = btn.getAttribute('data-card');
           if (card) sendCmd(orbit, buffer, 'play', card);
           return;
