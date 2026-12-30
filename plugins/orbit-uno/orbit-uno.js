@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 36;
+  var UNO_VER = 37;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -833,6 +833,7 @@
         waitMore: tagVal(tags, '+wait') === '1',
         ready: parseOrder(tagVal(tags, '+ready')),
         queue: parseOrder(tagVal(tags, '+queue')),
+        starter: tagVal(tags, '+starter') || prev.starter || '',
         block: '',
         timeoutNote: phase === 'play' ? (prev.timeoutNote || '') : '',
         winner: (phase === 'cycle' || phase === 'join') ? (prev.winner || '') : '',
@@ -1367,6 +1368,7 @@
         pret: 'pret',
         attendre: 'attendre',
         solo: 'solo',
+        go: 'go',
         play: 'j ' + (arg || ''),
         draw: 'pi',
         pass: 'pa',
@@ -1496,6 +1498,15 @@
       });
     }
 
+    function canForceStart(orbit, game) {
+      if (!game || game.phase !== 'join') return false;
+      var starter = String(game.starter || '').toLowerCase();
+      if (!starter || starter !== myNickKey(orbit)) return false;
+      var humans = ((game && game.order) || []).filter(function (n) { return !isAiNick(game, n); });
+      if (humans.length < 2) return false;
+      return humans.some(function (n) { return String(n).toLowerCase() === myNickKey(orbit); });
+    }
+
     function canForceAi(orbit, game) {
       if (!game || game.phase !== 'join') return false;
       var humans = ((game && game.order) || []).filter(function (n) { return !isAiNick(game, n); });
@@ -1558,6 +1569,10 @@
             ? '<button type="button" class="ouno-btn' + (inGame ? '' : ' ghost') + '" data-act="solo">' +
               escHtml(pick({ fr: 'Lancer contre l’IA', en: 'Start vs AI' })) + '</button>'
             : '') +
+          (canForceStart(orbit, game)
+            ? '<button type="button" class="ouno-btn" data-act="go">' +
+              escHtml(pick({ fr: 'Lancer maintenant', en: 'Start now' })) + '</button>'
+            : '') +
           '</div>';
       }
       if (!inGame) {
@@ -1583,7 +1598,12 @@
         escHtml(ready
           ? pick({ fr: 'Tu es prêt', en: 'You are ready' })
           : pick({ fr: 'Je suis prêt', en: 'I am ready' })) +
-        '</button>' + leave + '</div>';
+        '</button>' +
+        (canForceStart(orbit, game)
+          ? '<button type="button" class="ouno-btn" data-act="go">' +
+            escHtml(pick({ fr: 'Lancer maintenant', en: 'Start now' })) + '</button>'
+          : '') +
+        leave + '</div>';
     }
 
     function formatPlayTime(sec) {
@@ -1734,6 +1754,7 @@
           '<li><b>Fin du chrono</b> — si personne d’autre n’a rejoint, la partie se lance contre l’IA</li>' +
           '<li><b>Je suis prêt</b> — la manche suivante part dès que tout le monde l’est</li>' +
           '<li><b>Lancer contre l’IA</b> — une fois la session lancée, si tu es seul, démarre tout de suite sans attendre la fin du chrono</li>' +
+          '<li><b>Lancer maintenant</b> — si tu as lancé la partie et qu’au moins deux joueurs sont inscrits, démarre sans attendre les autres</li>' +
           '<li><b>Jouer</b> — clique une carte de ta main, ou <code>j R5</code></li>' +
           '<li><b>Piocher / Passer</b> — la pioche pulse quand il faut piocher, puis Passer si besoin</li>' +
           '<li><b>Couleur</b> — après un joker ou un +4, choisis Rouge / Vert / Bleu / Jaune</li>' +
@@ -2362,6 +2383,11 @@
         if (act === 'solo') {
           patchChannel(buffer, { toast: pick({ fr: 'Lancement contre l’IA…', en: 'Starting vs AI…' }) });
           sendCmd(orbit, buffer, 'solo');
+          return;
+        }
+        if (act === 'go') {
+          patchChannel(buffer, { toast: pick({ fr: 'Lancement de la partie…', en: 'Starting the game…' }) });
+          sendCmd(orbit, buffer, 'go');
           return;
         }
         if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
