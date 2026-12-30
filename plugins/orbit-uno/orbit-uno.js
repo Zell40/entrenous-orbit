@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 45;
+  var UNO_VER = 46;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -39,6 +39,9 @@
     var openingTable = Object.create(null);
     var pendingDraws = [];
     var pendingPlays = [];
+    var pendingCmd = Object.create(null);
+    var pendingShowTimers = Object.create(null);
+    var pendingGiveUpTimers = Object.create(null);
     var playHoldUntil = 0;
     var viewMode = VIEW_FULL;
     var chatUnread = 0;
@@ -899,8 +902,58 @@
       return '';
     }
 
+    function pendingKey(channel) {
+      return normChan(channel);
+    }
+
+    function clearPendingCmd(channel) {
+      var key = pendingKey(channel);
+      if (pendingShowTimers[key]) clearTimeout(pendingShowTimers[key]);
+      if (pendingGiveUpTimers[key]) clearTimeout(pendingGiveUpTimers[key]);
+      pendingShowTimers[key] = 0;
+      pendingGiveUpTimers[key] = 0;
+      delete pendingCmd[key];
+    }
+
+    function markPendingCmd(orbit, buffer) {
+      var channel = resolveChannelName(orbit, buffer) || buffer;
+      var key = pendingKey(channel);
+      clearPendingCmd(channel);
+      pendingCmd[key] = { channel: channel, shown: false };
+      pendingShowTimers[key] = setTimeout(function () {
+        if (!pendingCmd[key]) return;
+        pendingCmd[key].shown = true;
+        emit();
+      }, 280);
+      pendingGiveUpTimers[key] = setTimeout(function () {
+        if (!pendingCmd[key]) return;
+        clearPendingCmd(channel);
+        patchChannel(channel, {
+          toast: pick({
+            fr: 'Le bot n’a pas encore répondu.',
+            en: 'The bot has not answered yet.'
+          })
+        });
+      }, 15000);
+    }
+
+    function waitBotHtml(channel) {
+      var pending = pendingCmd[pendingKey(channel)];
+      if (!pending || !pending.shown) return '';
+      return '<div class="ouno-waitbot" role="status" aria-live="polite">' +
+        '<svg class="ouno-waitbot__glass" viewBox="0 0 24 24" aria-hidden="true">' +
+          '<path d="M7 3h10v2.2c0 2.3-1.4 4.2-3.4 5.3L12 12l1.6 1.5c2 1.1 3.4 3 3.4 5.3V21H7v-2.2c0-2.3 1.4-4.2 3.4-5.3L12 12l-1.6-1.5C8.4 9.4 7 7.5 7 5.2V3z"/>' +
+          '<path class="ouno-waitbot__sand" d="M9 5.2h6c0 1.4-.8 2.6-2 3.3L12 9.2l-1-0.7C9.8 7.8 9 6.6 9 5.2z"/>' +
+        '</svg>' +
+        '<span>' + escHtml(pick({
+          fr: 'Demande prise en compte, en attente du bot…',
+          en: 'Request received, waiting for the bot…'
+        })) + '</span></div>';
+    }
+
     function handleUnoEvent(channel, tags) {
       if (tagVal(tags, UN) !== 'v1') return;
+      clearPendingCmd(channel);
       var ev = tagVal(tags, EV);
       switch (ev) {
         case 'game_start':
@@ -1019,6 +1072,7 @@
       var ev = tagVal(tags, EV);
       var chan = tagVal(tags, '+chan');
       if (!chan) return;
+      clearPendingCmd(chan);
       if (ev === 'hand') {
         setHand(chan, parseCards(tagVal(tags, '+cards')));
         return;
@@ -1389,6 +1443,7 @@
       var target = resolveChannelName(orbit, buffer) || buffer;
       var tags = '+un=v1;+ev=cmd;+name=' + escapeIrcTag(name);
       if (arg != null && String(arg) !== '') tags += ';+arg=' + escapeIrcTag(arg);
+      if (name !== 'sync') markPendingCmd(orbit, buffer);
       try {
         if (orbit.irc && orbit.irc.send) {
           orbit.irc.send('@' + tags + ' TAGMSG ' + target);
@@ -1412,6 +1467,7 @@
         sync: ''
       };
       if (fallback[name]) sendIrc(orbit, fallback[name]);
+      else if (name !== 'sync') clearPendingCmd(buffer);
     }
 
     function requestSync(orbit, buffer) {
@@ -2086,6 +2142,10 @@
         '.ouno-head__btn svg{width:18px;height:18px;display:block}',
         '.ouno-toast{flex:1;min-width:0;opacity:.92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
         '.ouno-clock{font-variant-numeric:tabular-nums;background:#052e16;border:1px solid #facc15;border-radius:999px;padding:.15rem .55rem;color:#fde68a;flex:0 0 auto}',
+        '.ouno-waitbot{display:flex;align-items:center;justify-content:center;gap:.45rem;margin:.4rem .6rem 0;padding:.38rem .7rem;border-radius:999px;background:#052e16;border:1px solid #facc15;color:#fde68a;font-weight:800;font-size:.82rem;align-self:center}',
+        '.ouno-waitbot__glass{width:18px;height:18px;flex:0 0 auto;fill:#FFD100;animation:ouno-glass 1.1s ease-in-out infinite}',
+        '.ouno-waitbot__sand{fill:#fff3a3}',
+        '@keyframes ouno-glass{0%,100%{transform:rotate(0deg)}45%{transform:rotate(180deg)}55%{transform:rotate(180deg)}}',
         '.ouno-count{display:flex;align-items:baseline;justify-content:center;gap:.2rem;min-width:7.2rem;padding:.25rem 1.05rem .15rem;border-radius:20px;background:#052e16;border:3px solid #FFD100;box-shadow:0 0 0 5px rgba(255,209,0,.16),0 12px 28px rgba(0,0,0,.28)}',
         '.ouno-count[hidden]{display:none!important}',
         '.ouno-count__num{font-size:clamp(3rem,10vw,4.8rem);font-weight:900;line-height:.95;color:#FFD100;font-variant-numeric:tabular-nums;-webkit-text-stroke:2px #111;paint-order:stroke fill;text-shadow:3px 3px 0 #111}',
@@ -2291,7 +2351,7 @@
         '@keyframes ouno-closeup{0%{opacity:0;transform:scale(.55)}16%{opacity:1;transform:scale(1.04)}28%{transform:scale(1)}74%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.94)}}',
         '@media (max-width:720px){.ouno-handwrap{padding-left:.28rem;padding-right:.28rem}.ouno-hand{--ouno-shift:-16px;overflow-x:hidden;padding-left:.2rem;padding-right:.2rem;min-height:128px}.ouno-hand .ouno-card{--cw:70px;--ch:104px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-opp--left{left:.65rem}.ouno-opp--right{right:.65rem}.ouno-arena--2 .ouno-opp--left,.ouno-arena--2 .ouno-opp--right{top:.55rem;transform:none}.ouno-arena--2 .ouno-felt{padding-top:7.6rem;padding-left:.7rem;padding-right:.7rem}.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:7.1rem;padding-right:7.1rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
         '@media (max-width:720px){.ouno-gagne{font-size:clamp(2.4rem,14vw,3.4rem)}.ouno-gagne--other{font-size:clamp(1.45rem,7vw,2rem)}.ouno-again{font-size:1.4rem}.ouno-next{min-height:5.6rem}.ouno-idle--win,.ouno-idle--loss{gap:.55rem;padding:.8rem}.ouno-welcome{height:7.6rem}.ouno-welcome .ouno-card{--cw:58px;--ch:86px;margin-left:-24px}.ouno-prep{height:7.1rem}.ouno-prep__deck .ouno-card{--cw:42px;--ch:62px}.ouno-prep__fan .ouno-card{--cw:48px;--ch:72px;margin-left:-20px}.ouno-waitplay__ask{font-size:1.15rem}.ouno-signed{font-size:.92rem;padding:.36rem .78rem}.ouno-idle__ask{font-size:1.35rem}.ouno-btn--start{font-size:.95rem;padding:.62rem 1rem}.ouno-by{font-size:.72rem}.ouno-by__logo{padding:.12rem .32rem .12rem .18rem}.ouno-by__logo img{width:18px;height:20px}}',
-        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-drawfx__label,.ouno-btn--pass,.ouno-btn--start,.ouno-btn--solo,.ouno-drawfx__show,.ouno-sparkles i,.ouno-gagne,.ouno-prep__fan .ouno-card{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-btn--pass,.ouno-btn--start,.ouno-btn--solo,.ouno-gagne{transform:none}.ouno-prep__fan .ouno-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}.ouno-sparkles i{opacity:.7}}'
+        '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-drawfx__label,.ouno-btn--pass,.ouno-btn--start,.ouno-btn--solo,.ouno-waitbot__glass,.ouno-drawfx__show,.ouno-sparkles i,.ouno-gagne,.ouno-prep__fan .ouno-card{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-btn--pass,.ouno-btn--start,.ouno-btn--solo,.ouno-gagne{transform:none}.ouno-prep__fan .ouno-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}.ouno-sparkles i{opacity:.7}}'
       ].join('');
     }
 
@@ -2421,6 +2481,7 @@
           (left ? '<span class="ouno-clock">' + (game.phase === 'play' ? turnClockText(left) : left + 's') + '</span>' : '') +
           viewBtns(mode) +
         '</div>' +
+        waitBotHtml(resolveChannelName(orbit, buffer) || buffer) +
         '<div class="ouno-stage">' + (botOffline ? offlineHtml(presence) : stageHtml(orbit, game, hand)) + '</div>' +
         modalHtml(orbit);
 

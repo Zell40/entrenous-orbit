@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=45"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=46"
 ]
 ```
 
@@ -36,6 +36,8 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 | `uno` / `win` / `timeout` / `game_end` | temps forts, points, records, temps, absence de réponse |
 | `table` `left` | en manche, secondes restantes pour répondre |
 | `block` (privé) | refus de jeu affiché sur la table |
+
+Après une commande envoyée au bot, un sablier apparaît si la réponse tarde. Il disparaît dès que le bot répond.
 
 Commandes Orbit : `uno`, `rejoindre`, `pret`, `attendre`, `solo`, `go`, `play`, `draw`, `pass`, `color`, `sync`.
 Après une manche, les joueurs encore là restent inscrits. Un joueur arrivé pendant la manche peut s’inscrire ou se désinscrire pour la suivante. L’écran indique s’il est inscrit.
