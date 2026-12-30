@@ -20,14 +20,14 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 "bornes": {
   "channels": ["#1000Bornes.chat"],
   "showWhenIdle": true,
-  "botNicks": ["MilleBornes"]
+  "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=1"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=2"
 ]
 ```
 
-`botNicks` doit correspondre au pseudo IRC du bot qui charge MilleBornes.
+`botNicks` est le pseudo IRC du bot qui charge MilleBornes : `Borne01`.
 
 ## Événements TAGMSG
 

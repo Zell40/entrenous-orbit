@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 1;
+  var BORNES_VER = 2;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -122,7 +122,7 @@
         defaultCollapsed: !!c.defaultCollapsed,
         botNicks: Array.isArray(c.botNicks) && c.botNicks.length
           ? c.botNicks.map(function (n) { return String(n || '').toLowerCase(); })
-          : ['millebornes']
+          : ['borne01']
       };
     }
 
