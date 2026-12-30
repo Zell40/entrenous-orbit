@@ -221,6 +221,7 @@ rsync -a --delete --backup --backup-dir="${WEBROOT}.bak" \
   --exclude="/plugins/third/orbit-echecs/" \
   --exclude="/plugins/third/orbit-harrypotter/" \
   --exclude="/plugins/third/orbit-uno/" \
+  --exclude="/plugins/third/orbit-bornes/" \
   --exclude="/plugins/third/orbit-callerid/" \
   --exclude="/plugins/third/orbit-asl/" \
   --exclude="/plugins/third/orbit-anope/" \
@@ -341,6 +342,14 @@ cp -f "$PLUGINS_REPO/plugins/orbit-uno/orbit-uno.js" \
 mkdir -p "$WEBROOT/$UNO_DIR/assets"
 cp -f "$PLUGINS_REPO/plugins/orbit-uno/assets/logo-mark.png" \
       "$WEBROOT/$UNO_DIR/assets/"
+
+# 1000 Bornes (Limnoria TAGMSG UI)
+BORNES_DIR="plugins/third/orbit-bornes"
+mkdir -p "$WEBROOT/$BORNES_DIR/assets"
+cp -f "$PLUGINS_REPO/plugins/orbit-bornes/orbit-bornes.js" \
+      "$WEBROOT/$BORNES_DIR/"
+cp -f "$PLUGINS_REPO/plugins/orbit-bornes/assets/logo-mark.png" \
+      "$WEBROOT/$BORNES_DIR/assets/"
 
 # CallerID / contrôle parental (ACCEPT + modes)
 CALLERID_DIR="plugins/third/orbit-callerid"
@@ -619,6 +628,20 @@ if ! grep -q 'orbit-uno' "$WEBROOT/config.json"; then
   exit 1
 fi
 log "verified orbit-uno (plugin file + config.json entry)"
+
+if [ ! -f "$WEBROOT/$BORNES_DIR/orbit-bornes.js" ]; then
+  log "ERROR: missing $WEBROOT/$BORNES_DIR/orbit-bornes.js after overlay"
+  exit 1
+fi
+if [ ! -f "$WEBROOT/$BORNES_DIR/assets/logo-mark.png" ]; then
+  log "ERROR: missing $WEBROOT/$BORNES_DIR/assets/logo-mark.png after overlay"
+  exit 1
+fi
+if ! grep -q 'orbit-bornes' "$WEBROOT/config.json"; then
+  log "ERROR: config.json missing orbit-bornes plugin entry"
+  exit 1
+fi
+log "verified orbit-bornes (plugin file + config.json entry)"
 
 if [ ! -f "$WEBROOT/$CHANSERV_DIR/orbit-chanserv.js" ]; then
   log "ERROR: missing $WEBROOT/$CHANSERV_DIR/orbit-chanserv.js after overlay"

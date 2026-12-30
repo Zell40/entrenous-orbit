@@ -1,0 +1,1578 @@
+/*!
+ * orbit-bornes — table 1000 Bornes visuelle pour le bot Limnoria MilleBornes
+ * TAGMSG IRCv3 : +kb=v1 +ev=<event>
+ * Commandes : @+kb=v1;+ev=cmd;+name=<cmd> TAGMSG #1000Bornes.chat
+ */
+(function () {
+  'use strict';
+
+  var BORNES_VER = 1;
+  var KB = '+kb';
+  var EV = '+ev';
+  var VIEW_FULL = 'full';
+  var VIEW_SPLIT = 'split';
+  var VIEW_CHAT = 'chat';
+  var STORAGE_VIEW = 'obnViewMode';
+  var STORAGE_CARD = 'obnCardSize';
+  var STORAGE_HINTS = 'obnHints';
+  var HAZARDS = {
+    RedLight: 1,
+    MaxSpeed: 1,
+    Accident: 1,
+    Flat: 1,
+    OutGas: 1
+  };
+  var DISTANCES = { '25': 1, '50': 1, '75': 1, '100': 1, '200': 1 };
+  var TO_GREEN = { RedLight: 1, Repairing: 1, SpareWheel: 1, Gas: 1 };
+  var CARDS = {
+    '200': { name: '200 km', short: '200', kind: 'km' },
+    '100': { name: '100 km', short: '100', kind: 'km' },
+    '75': { name: '75 km', short: '75', kind: 'km' },
+    '50': { name: '50 km', short: '50', kind: 'km' },
+    '25': { name: '25 km', short: '25', kind: 'km' },
+    GreenLight: { name: 'Feu vert', short: 'Feu vert', kind: 'go' },
+    RedLight: { name: 'Feu rouge', short: 'Feu rouge', kind: 'stop' },
+    MaxSpeed: { name: 'Limite 50', short: 'Limite', kind: 'stop' },
+    EndMaxSpeed: { name: 'Fin de limite', short: 'Fin limite', kind: 'go' },
+    Accident: { name: 'Accident', short: 'Accident', kind: 'stop' },
+    Repairing: { name: 'Réparation', short: 'Répare', kind: 'go' },
+    Flat: { name: 'Crevaison', short: 'Crevé', kind: 'stop' },
+    SpareWheel: { name: 'Roue de secours', short: 'Roue', kind: 'go' },
+    OutGas: { name: 'Panne d’essence', short: 'Panne', kind: 'stop' },
+    Gas: { name: 'Essence', short: 'Essence', kind: 'go' },
+    Priority: { name: 'Prioritaire', short: 'Prioritaire', kind: 'botte' },
+    AceDriver: { name: 'As du volant', short: 'As', kind: 'botte' },
+    'Puncture-Proof': { name: 'Increvable', short: 'Increvable', kind: 'botte' },
+    Tank: { name: 'Citerne', short: 'Citerne', kind: 'botte' }
+  };
+  var STATUS = {
+    RedLight: 'Feu rouge',
+    GreenLight: 'Feu vert',
+    Accident: 'Accident',
+    Repairing: 'Réparation',
+    Flat: 'Crevé',
+    SpareWheel: 'Roue de secours',
+    OutGas: 'Panne d’essence',
+    Gas: 'Essence'
+  };
+
+  function boot(retry) {
+    if (typeof Orbit === 'undefined' || !Orbit.plugin) {
+      if (retry < 80) setTimeout(function () { boot(retry + 1); }, 50);
+      else console.error('[orbit-bornes] Orbit API unavailable after retries');
+      return;
+    }
+    if (window.__ORBIT_BORNES__ === BORNES_VER) return;
+    window.__ORBIT_BORNES__ = BORNES_VER;
+
+    var pluginOrbit = null;
+    var store = { byChannel: {}, hands: {}, rev: 0, listeners: [] };
+    var botPresenceAt = Object.create(null);
+    var syncAt = Object.create(null);
+    var pendingCmd = Object.create(null);
+    var pendingShowTimers = Object.create(null);
+    var pendingGiveUpTimers = Object.create(null);
+    var viewMode = VIEW_FULL;
+    var chatUnread = 0;
+    var chatBadgeArmed = false;
+    var modalKind = '';
+    var headMenuOpen = false;
+    var selectedCard = '';
+    var pickTarget = false;
+
+    function subscribe(fn) {
+      store.listeners.push(fn);
+      return function () {
+        store.listeners = store.listeners.filter(function (l) { return l !== fn; });
+      };
+    }
+
+    function emit() {
+      store.rev++;
+      store.listeners.forEach(function (l) { l(); });
+    }
+
+    function pick(table) {
+      if (pluginOrbit && pluginOrbit.i18n && pluginOrbit.i18n.pick) {
+        return pluginOrbit.i18n.pick(table);
+      }
+      var lang = (document.documentElement.lang || 'fr').slice(0, 2);
+      return table[lang] || table.fr || table.en || '';
+    }
+
+    function normChan(name) {
+      var s = String(name || '').trim().toLowerCase();
+      if (s && s.charAt(0) !== '#' && s.charAt(0) !== '&') s = '#' + s;
+      return s;
+    }
+
+    function isChannelName(name) {
+      var c = String(name || '').charAt(0);
+      return c === '#' || c === '&';
+    }
+
+    function cfg(orbit) {
+      var c = (orbit.config().bornes) || {};
+      var channels = c.channels;
+      if (!Array.isArray(channels) || !channels.length) channels = ['#1000Bornes.chat'];
+      return {
+        channels: channels.map(normChan),
+        channelsAll: channels.some(function (ch) { return ch === '*'; }),
+        showWhenIdle: c.showWhenIdle !== false,
+        defaultCollapsed: !!c.defaultCollapsed,
+        botNicks: Array.isArray(c.botNicks) && c.botNicks.length
+          ? c.botNicks.map(function (n) { return String(n || '').toLowerCase(); })
+          : ['millebornes']
+      };
+    }
+
+    function resolveChannelName(orbit, keyOrName) {
+      if (!keyOrName) return '';
+      var st = orbit.state.get();
+      if (st && st.buffers && st.buffers[keyOrName] && st.buffers[keyOrName].name) {
+        return st.buffers[keyOrName].name;
+      }
+      return keyOrName;
+    }
+
+    function isBornesChannel(orbit, channelKey) {
+      if (!channelKey) return false;
+      var name = String(resolveChannelName(orbit, channelKey) || '').trim();
+      if (!isChannelName(name)) return false;
+      var n = normChan(name);
+      if (/1000bornes/i.test(n)) return true;
+      var c = cfg(orbit);
+      if (c.channelsAll) return true;
+      return c.channels.indexOf(n) >= 0;
+    }
+
+    function memberNickKey(key, member) {
+      var n = (member && (member.nick || member.name)) || key;
+      return String(n || '').toLowerCase().replace(/^[@+%~&]/, '');
+    }
+
+    function findChannelBuffer(orbit, bufferKey) {
+      var st = (orbit && orbit.state && orbit.state.get && orbit.state.get()) || {};
+      var buffers = st.buffers || {};
+      if (bufferKey && buffers[bufferKey]) return { st: st, buf: buffers[bufferKey] };
+      var want = normChan(resolveChannelName(orbit, bufferKey) || bufferKey);
+      var keys = Object.keys(buffers);
+      for (var i = 0; i < keys.length; i++) {
+        var buf = buffers[keys[i]] || {};
+        var name = buf.name || keys[i];
+        if (isChannelName(name) && normChan(name) === want) return { st: st, buf: buf };
+      }
+      return { st: st, buf: null };
+    }
+
+    function channelMemberNicks(buf) {
+      var members = (buf && buf.members) || {};
+      if (Array.isArray(members)) {
+        return members.map(function (m) { return memberNickKey('', m); }).filter(Boolean);
+      }
+      return Object.keys(members).map(function (k) {
+        return memberNickKey(k, members[k]);
+      }).filter(Boolean);
+    }
+
+    function botPresence(orbit, bufferKey) {
+      if (!orbit || !bufferKey) return 'unknown';
+      var found = findChannelBuffer(orbit, bufferKey);
+      var buf = found.buf;
+      if (!buf) return 'unknown';
+      var nicks = channelMemberNicks(buf);
+      var bots = cfg(orbit).botNicks;
+      if (nicks.some(function (n) { return bots.indexOf(n) >= 0; })) return 'present';
+      var me = myNickKey(orbit);
+      var hasMe = me && nicks.indexOf(me) >= 0;
+      if (hasMe || (buf.joined && nicks.length > 0)) return 'absent';
+      return 'unknown';
+    }
+
+    function botReady(orbit, bufferKey) {
+      return botPresence(orbit, bufferKey) === 'present';
+    }
+
+    function noteBotPresence(orbit, bufferKey) {
+      var key = normChan(resolveChannelName(orbit, bufferKey) || bufferKey);
+      var presence = botPresence(orbit, bufferKey);
+      var prev = botPresenceAt[key];
+      botPresenceAt[key] = presence;
+      if (presence === 'present' && prev && prev !== 'present') requestSync(orbit, bufferKey);
+      return presence;
+    }
+
+    function isBouncerSession(orbit) {
+      try {
+        if (orbit.state.viaBouncer) return !!orbit.state.viaBouncer();
+        return !!(orbit.state.get() || {}).viaBouncer;
+      } catch (e) { return false; }
+    }
+
+    function myNick(orbit) {
+      return String((orbit && orbit.state && orbit.state.nick && orbit.state.nick()) || '');
+    }
+
+    function myNickKey(orbit) {
+      return myNick(orbit).toLowerCase();
+    }
+
+    function isServiceNick(nick) {
+      var n = String(nick || '').toLowerCase().replace(/^[@+%~&]/, '');
+      if (!n) return false;
+      var bots = (pluginOrbit && cfg(pluginOrbit).botNicks) || [];
+      if (bots.indexOf(n) >= 0) return true;
+      if (n.length > 4 && n.slice(-4) === 'serv') return true;
+      return n === 'botserv' || n === 'chanserv' || n === 'nickserv' || n === 'global';
+    }
+
+    function escHtml(s) {
+      return String(s || '').replace(/[&<>"']/g, function (c) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+      });
+    }
+
+    function iconSvg(name) {
+      if (name === 'chat') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/></svg>';
+      }
+      if (name === 'game') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="3"/><path d="M6 12h4M8 10v4M15 11h.01M18 13h.01"/></svg>';
+      }
+      if (name === 'split') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 12h18"/></svg>';
+      }
+      if (name === 'full') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M8 21H5a2 2 0 0 1-2-2v-3M16 21h3a2 2 0 0 0 2-2v-3"/></svg>';
+      }
+      if (name === 'gear') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9c.3.6.9 1 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
+      }
+      if (name === 'rules') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>';
+      }
+      return '';
+    }
+
+    function normalizeViewMode(mode) {
+      var m = String(mode || '').toLowerCase();
+      if (m === VIEW_FULL || m === VIEW_SPLIT || m === VIEW_CHAT) return m;
+      return VIEW_FULL;
+    }
+
+    function getViewMode(orbit) {
+      try {
+        if (orbit) {
+          var stored = orbit.storage.get(STORAGE_VIEW, '');
+          if (stored) return normalizeViewMode(stored);
+          if (cfg(orbit).defaultCollapsed) return VIEW_CHAT;
+        }
+      } catch (e) { /* ignore */ }
+      return normalizeViewMode(viewMode);
+    }
+
+    function cardSize(orbit) {
+      try {
+        var s = orbit && orbit.storage.get(STORAGE_CARD, 'normal');
+        return s === 'large' ? 'large' : 'normal';
+      } catch (e) { return 'normal'; }
+    }
+
+    function hintsOn(orbit) {
+      try { return orbit.storage.get(STORAGE_HINTS, '1') !== '0'; } catch (e) { return true; }
+    }
+
+    function isNarrowScreen() {
+      return window.matchMedia('(max-width:880px)').matches;
+    }
+
+    function chromeBottom() {
+      var vv = window.visualViewport;
+      var vh = (vv && vv.height) || window.innerHeight || 0;
+      var extra = 0;
+      function consider(el) {
+        if (!el || (el.closest && el.closest('#obn-dom-panel'))) return;
+        var st = window.getComputedStyle(el);
+        if (st.display === 'none' || st.visibility === 'hidden' || Number(st.opacity) === 0) return;
+        var r = el.getBoundingClientRect();
+        if (r.height >= 36 && r.height <= 88 && r.width > vh * 0.4 && r.top > vh * 0.62 && r.bottom >= vh - 12) {
+          extra = Math.max(extra, Math.ceil(vh - r.top));
+        }
+      }
+      var nodes = document.querySelectorAll(
+        'nav, footer, [role="navigation"], [role="tablist"], [class*="tabbar"], [class*="tab-bar"], [class*="bottombar"], [class*="bottom-bar"], [class*="dock"]'
+      );
+      for (var i = 0; i < nodes.length; i++) consider(nodes[i]);
+      return Math.min(extra, 88);
+    }
+
+    function clearPanelBox(root, main) {
+      if (root) {
+        ['height', 'max-height', 'width', 'top', 'left', 'right', 'bottom', 'position', 'z-index', 'margin'].forEach(function (p) {
+          root.style.removeProperty(p);
+        });
+      }
+      if (main) {
+        ['height', 'max-height', 'width', 'max-width', 'margin', 'padding', 'padding-left', 'padding-right'].forEach(function (p) {
+          main.style.removeProperty(p);
+        });
+      }
+    }
+
+    function fitPanelToViewport() {
+      var root = document.getElementById('obn-dom-panel');
+      var main = document.querySelector('.main');
+      if (!root) return;
+      var full = document.body.classList.contains('obn-full');
+      var split = document.body.classList.contains('obn-split');
+      if (!full && !split) {
+        clearPanelBox(root, main);
+        fitHand(root);
+        return;
+      }
+      var topbar = null;
+      if (main) {
+        for (var ti = 0; ti < main.children.length; ti++) {
+          if (main.children[ti].classList && main.children[ti].classList.contains('topbar')) {
+            topbar = main.children[ti];
+            break;
+          }
+        }
+      }
+      if (!topbar) topbar = document.querySelector('.topbar');
+      var vv = window.visualViewport;
+      var vh = Math.round((vv && vv.height) || window.innerHeight || 0);
+      var top = 0;
+      if (topbar) top = Math.round(topbar.getBoundingClientRect().bottom);
+      else top = Math.round(root.getBoundingClientRect().top);
+      if (vv) top -= Math.round(vv.offsetTop || 0);
+      top = Math.max(0, top);
+      var bottom = chromeBottom();
+      var h = Math.floor(vh - top - bottom);
+      if (split && !full && window.matchMedia('(max-width:999px)').matches) {
+        h = Math.min(h, Math.floor(vh * 0.58));
+      }
+      if (full && isNarrowScreen()) {
+        if (vv) top = Math.round(topbar ? topbar.getBoundingClientRect().bottom : top);
+        top = Math.max(0, top);
+        var kb = 0;
+        if (vv) {
+          var hidden = Math.round((window.innerHeight || 0) - vv.height - (vv.offsetTop || 0));
+          if (hidden > 140) kb = hidden;
+        }
+        if (main) {
+          main.style.setProperty('padding', '0', 'important');
+          main.style.setProperty('margin', '0', 'important');
+          main.style.setProperty('width', '100%', 'important');
+          main.style.setProperty('max-width', 'none', 'important');
+          main.style.setProperty('height', '100dvh', 'important');
+          main.style.setProperty('max-height', '100dvh', 'important');
+        }
+        root.style.setProperty('position', 'fixed', 'important');
+        root.style.setProperty('left', '0', 'important');
+        root.style.setProperty('right', '0', 'important');
+        root.style.setProperty('top', top + 'px', 'important');
+        root.style.setProperty('bottom', kb + 'px', 'important');
+        root.style.setProperty('height', 'auto', 'important');
+        root.style.setProperty('max-height', 'none', 'important');
+        root.style.setProperty('width', '100%', 'important');
+        root.style.setProperty('margin', '0', 'important');
+        root.style.setProperty('z-index', '40', 'important');
+        fitHand(root);
+        return;
+      }
+      root.style.removeProperty('position');
+      root.style.removeProperty('left');
+      root.style.removeProperty('right');
+      root.style.removeProperty('top');
+      root.style.removeProperty('bottom');
+      root.style.removeProperty('z-index');
+      if (full && main) {
+        main.style.setProperty('height', vh + 'px', 'important');
+        main.style.setProperty('max-height', vh + 'px', 'important');
+      }
+      if (h > 80) {
+        root.style.setProperty('height', h + 'px', 'important');
+        root.style.setProperty('max-height', h + 'px', 'important');
+        root.style.setProperty('width', '100%', 'important');
+      }
+      fitHand(root);
+    }
+
+    function clearShellLayout() {
+      document.body.classList.remove('obn-full', 'obn-split');
+      document.documentElement.classList.remove('obn-full', 'obn-split');
+      var root = document.getElementById('obn-dom-panel');
+      var main = document.querySelector('.main');
+      if (root) {
+        root.style.display = 'none';
+        root.classList.remove('obn-panel--full', 'obn-panel--split', 'obn-panel--chat');
+      }
+      clearPanelBox(root, main);
+    }
+
+    function applyViewMode(orbit, mode) {
+      mode = normalizeViewMode(mode);
+      viewMode = mode;
+      var on = !!(orbit && isBornesChannel(orbit, orbit.state.active()) && !isBouncerSession(orbit));
+      if (!on) {
+        clearShellLayout();
+        return;
+      }
+      var root = document.getElementById('obn-dom-panel');
+      document.body.classList.toggle('obn-full', mode === VIEW_FULL);
+      document.body.classList.toggle('obn-split', mode === VIEW_SPLIT);
+      document.documentElement.classList.toggle('obn-full', mode === VIEW_FULL);
+      document.documentElement.classList.toggle('obn-split', mode === VIEW_SPLIT);
+      if (!root) return;
+      root.hidden = false;
+      root.classList.remove('obn-panel--full', 'obn-panel--split', 'obn-panel--chat');
+      if (mode === VIEW_CHAT || mode === VIEW_SPLIT) {
+        if (chatUnread) chatUnread = 0;
+      }
+      if (mode === VIEW_CHAT) {
+        root.classList.add('obn-panel--chat');
+        root.style.display = '';
+        fitPanelToViewport();
+        requestAnimationFrame(fitPanelToViewport);
+        return;
+      }
+      root.style.display = '';
+      root.classList.add(mode === VIEW_SPLIT ? 'obn-panel--split' : 'obn-panel--full');
+      fitPanelToViewport();
+      requestAnimationFrame(fitPanelToViewport);
+    }
+
+    function setViewMode(orbit, mode) {
+      mode = normalizeViewMode(mode);
+      viewMode = mode;
+      try { if (orbit) orbit.storage.set(STORAGE_VIEW, mode); } catch (e) { /* ignore */ }
+      applyViewMode(orbit, mode);
+      emit();
+    }
+
+    function isHistoryReplay(msg) {
+      var tags = (msg && msg.tags) || {};
+      if (tags.batch) return true;
+      var stamp = tags.time || tags['server-time'] || '';
+      if (!stamp) return false;
+      var ms = Date.parse(stamp);
+      return Number.isFinite(ms) && (Date.now() - ms) > 12000;
+    }
+
+    function noteIncomingChat(orbit, msg) {
+      if (!chatBadgeArmed) return;
+      if (isHistoryReplay(msg)) return;
+      if (getViewMode(orbit) !== VIEW_FULL) return;
+      var buf = (orbit.state.active && orbit.state.active()) || '';
+      if (!isBornesChannel(orbit, buf)) return;
+      var target = (msg.params && msg.params[0]) || (msg.args && msg.args[0]) || '';
+      var cmd = String(msg.command || '').toUpperCase();
+      var onGameChan = isChannelName(target) && isBornesChannel(orbit, target);
+      var personalNotice = cmd === 'NOTICE' && !isChannelName(target);
+      if (!onGameChan && !personalNotice) return;
+      var nick = String(msg.nick || '').toLowerCase();
+      if (!nick || nick === myNickKey(orbit)) return;
+      if (onGameChan && isServiceNick(nick)) return;
+      var text = String((msg.params && msg.params[1]) || (msg.args && msg.args[1]) || '');
+      if (text.charAt(0) === '\x01' && text.indexOf('ACTION ') !== 0) return;
+      chatUnread = Math.min(99, chatUnread + 1);
+      var btn = document.querySelector('#obn-dom-panel [data-act="view-chat"]');
+      if (!btn) return;
+      btn.classList.add('obn-head__btn--ping');
+      var badge = btn.querySelector('.obn-head__unread');
+      var label = chatUnread > 99 ? '99+' : String(chatUnread);
+      if (badge) {
+        badge.textContent = label;
+        return;
+      }
+      badge = document.createElement('span');
+      badge.className = 'obn-head__unread';
+      badge.textContent = label;
+      btn.appendChild(badge);
+    }
+
+    function defaultState() {
+      return {
+        phase: 'idle',
+        mode: 'idle',
+        nicks: [],
+        players: [],
+        turn: '',
+        deck: 0,
+        n: 0,
+        left: 0,
+        deadline: 0,
+        joinOpen: false,
+        starter: '',
+        last: '',
+        lastNick: '',
+        lastAct: '',
+        target: '',
+        toast: '',
+        lastEvent: '',
+        winner: '',
+        winKm: 0,
+        block: '',
+        endWhy: '',
+        updatedAt: 0
+      };
+    }
+
+    function getChannelState(channel) {
+      return store.byChannel[normChan(channel)] || defaultState();
+    }
+
+    function setChannelState(channel, next) {
+      store.byChannel[normChan(channel)] = next;
+      emit();
+    }
+
+    function patchChannel(channel, patch) {
+      var prev = getChannelState(channel);
+      setChannelState(channel, Object.assign({}, prev, patch, { updatedAt: Date.now() }));
+    }
+
+    function getHand(channel) {
+      return store.hands[normChan(channel)] || [];
+    }
+
+    function setHand(channel, cards) {
+      store.hands[normChan(channel)] = cards;
+      emit();
+    }
+
+    function tagVal(tags, name) {
+      if (!tags) return '';
+      if (Object.prototype.hasOwnProperty.call(tags, name)) return String(tags[name] || '');
+      var alt = name.charAt(0) === '+' ? name.slice(1) : '+' + name;
+      if (Object.prototype.hasOwnProperty.call(tags, alt)) return String(tags[alt] || '');
+      return '';
+    }
+
+    function splitList(raw) {
+      return String(raw || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+    }
+
+    function parsePlayers(tags) {
+      var nicks = splitList(tagVal(tags, '+nicks'));
+      var counts = String(tagVal(tags, '+counts') || '').split(',');
+      var kms = String(tagVal(tags, '+kms') || '').split(',');
+      var sts = String(tagVal(tags, '+sts') || '').split(',');
+      var lim = String(tagVal(tags, '+lim') || '').split(',');
+      var bottes = String(tagVal(tags, '+bottes') || '').split(';');
+      return nicks.map(function (nick, i) {
+        return {
+          nick: nick,
+          count: Number(counts[i]) || 0,
+          km: Number(kms[i]) || 0,
+          status: String(sts[i] || '').trim(),
+          limited: String(lim[i] || '') === '1',
+          bottes: splitList(bottes[i] || '')
+        };
+      });
+    }
+
+    function remainingOf(game) {
+      if (!game || !game.deadline) return Number(game && game.left) || 0;
+      return Math.max(0, Math.ceil((game.deadline - Date.now()) / 1000));
+    }
+
+    function cardInfo(id) {
+      return CARDS[id] || { name: id || '?', short: id || '?', kind: 'km' };
+    }
+
+    function statusLabel(id) {
+      return STATUS[id] || id || '—';
+    }
+
+    function playerOf(game, nick) {
+      var want = String(nick || '').toLowerCase();
+      var rows = (game && game.players) || [];
+      for (var i = 0; i < rows.length; i++) {
+        if (String(rows[i].nick || '').toLowerCase() === want) return rows[i];
+      }
+      return null;
+    }
+
+    function canPlayCard(card, player) {
+      if (!player) return false;
+      if (DISTANCES[card]) {
+        if (player.status !== 'GreenLight') return false;
+        if (player.limited && Number(card) > 50) return false;
+        return true;
+      }
+      if (card === 'GreenLight') return !!TO_GREEN[player.status];
+      if (card === 'EndMaxSpeed') return !!player.limited;
+      if (card === 'Repairing') return player.status === 'Accident';
+      if (card === 'SpareWheel') return player.status === 'Flat';
+      if (card === 'Gas') return player.status === 'OutGas';
+      if (HAZARDS[card] || card === 'Priority' || card === 'AceDriver' || card === 'Puncture-Proof' || card === 'Tank') {
+        return true;
+      }
+      return false;
+    }
+
+    function applyTable(channel, tags, ev) {
+      var prev = getChannelState(channel);
+      var mode = tagVal(tags, '+mode') || prev.mode || 'idle';
+      var left = Number(tagVal(tags, '+left') || 0);
+      var phase = mode === 'join' || mode === 'play' ? mode : 'idle';
+      var players = parsePlayers(tags);
+      var nicks = players.map(function (p) { return p.nick; });
+      if (!nicks.length) nicks = splitList(tagVal(tags, '+nicks'));
+      patchChannel(channel, {
+        lastEvent: ev,
+        mode: mode,
+        phase: phase,
+        nicks: nicks,
+        players: players,
+        turn: tagVal(tags, '+turn'),
+        deck: Number(tagVal(tags, '+deck') || 0),
+        n: Number(tagVal(tags, '+n') || nicks.length || 0),
+        left: left,
+        deadline: left > 0 ? Date.now() + left * 1000 : 0,
+        joinOpen: tagVal(tags, '+join') === '1',
+        starter: tagVal(tags, '+starter') || prev.starter || '',
+        last: tagVal(tags, '+last'),
+        lastNick: tagVal(tags, '+lastnick'),
+        lastAct: tagVal(tags, '+lastact'),
+        target: tagVal(tags, '+target'),
+        block: '',
+        toast: phaseToast(phase, tagVal(tags, '+turn'))
+      });
+    }
+
+    function phaseToast(phase, turn) {
+      if (phase === 'join') return pick({ fr: 'Inscriptions ouvertes', en: 'Join now' });
+      if (phase === 'play' && turn) return pick({ fr: 'Tour de ', en: 'Turn: ' }) + turn;
+      return '';
+    }
+
+    function pendingKey(channel) {
+      return normChan(channel);
+    }
+
+    function clearPendingCmd(channel) {
+      var key = pendingKey(channel);
+      if (pendingShowTimers[key]) clearTimeout(pendingShowTimers[key]);
+      if (pendingGiveUpTimers[key]) clearTimeout(pendingGiveUpTimers[key]);
+      pendingShowTimers[key] = 0;
+      pendingGiveUpTimers[key] = 0;
+      delete pendingCmd[key];
+    }
+
+    function markPendingCmd(orbit, buffer) {
+      var channel = resolveChannelName(orbit, buffer) || buffer;
+      var key = pendingKey(channel);
+      clearPendingCmd(channel);
+      pendingCmd[key] = { channel: channel, shown: false };
+      pendingShowTimers[key] = setTimeout(function () {
+        if (!pendingCmd[key]) return;
+        pendingCmd[key].shown = true;
+        emit();
+      }, 280);
+      pendingGiveUpTimers[key] = setTimeout(function () {
+        if (!pendingCmd[key]) return;
+        clearPendingCmd(channel);
+        patchChannel(channel, {
+          toast: pick({
+            fr: 'Le bot n’a pas encore répondu.',
+            en: 'The bot has not answered yet.'
+          })
+        });
+      }, 15000);
+    }
+
+    function waitBotHtml(channel) {
+      var pending = pendingCmd[pendingKey(channel)];
+      if (!pending || !pending.shown) return '';
+      return '<div class="obn-waitbot" role="status" aria-live="polite">' +
+        '<svg class="obn-waitbot__glass" viewBox="0 0 24 24" aria-hidden="true">' +
+          '<path d="M7 3h10v2.2c0 2.3-1.4 4.2-3.4 5.3L12 12l1.6 1.5c2 1.1 3.4 3 3.4 5.3V21H7v-2.2c0-2.3 1.4-4.2 3.4-5.3L12 12l-1.6-1.5C8.4 9.4 7 7.5 7 5.2V3z"/>' +
+          '<path class="obn-waitbot__sand" d="M9 5.2h6c0 1.4-.8 2.6-2 3.3L12 9.2l-1-0.7C9.8 7.8 9 6.6 9 5.2z"/>' +
+        '</svg>' +
+        '<span>' + escHtml(pick({
+          fr: 'Demande prise en compte, en attente du bot…',
+          en: 'Request received, waiting for the bot…'
+        })) + '</span></div>';
+    }
+
+    function handleEvent(channel, tags) {
+      if (tagVal(tags, KB) !== 'v1') return;
+      clearPendingCmd(channel);
+      var ev = tagVal(tags, EV);
+      switch (ev) {
+        case 'game_start':
+          selectedCard = '';
+          pickTarget = false;
+          patchChannel(channel, Object.assign(defaultState(), {
+            phase: 'join',
+            mode: 'join',
+            starter: tagVal(tags, '+starter'),
+            lastEvent: ev,
+            toast: pick({ fr: 'Partie lancée', en: 'Game started' })
+          }));
+          break;
+        case 'join':
+          patchChannel(channel, {
+            lastEvent: ev,
+            n: Number(tagVal(tags, '+n') || getChannelState(channel).n),
+            toast: (tagVal(tags, '+nick') || '') + pick({ fr: ' a rejoint', en: ' joined' })
+          });
+          break;
+        case 'join_open':
+          patchChannel(channel, {
+            lastEvent: ev,
+            phase: 'join',
+            mode: 'join',
+            joinOpen: true,
+            n: Number(tagVal(tags, '+n') || getChannelState(channel).n),
+            left: Number(tagVal(tags, '+left') || 0),
+            deadline: Number(tagVal(tags, '+left') || 0) > 0
+              ? Date.now() + Number(tagVal(tags, '+left') || 0) * 1000
+              : 0,
+            toast: pick({ fr: 'Inscriptions ouvertes', en: 'Join now' })
+          });
+          break;
+        case 'table':
+        case 'state_sync':
+          applyTable(channel, tags, ev);
+          break;
+        case 'game_begin':
+          selectedCard = '';
+          pickTarget = false;
+          patchChannel(channel, {
+            lastEvent: ev,
+            phase: 'play',
+            mode: 'play',
+            n: Number(tagVal(tags, '+players') || getChannelState(channel).n),
+            toast: pick({ fr: 'La partie commence', en: 'Game started' })
+          });
+          break;
+        case 'turn':
+          patchChannel(channel, {
+            lastEvent: ev,
+            turn: tagVal(tags, '+nick'),
+            toast: pick({ fr: 'Tour de ', en: 'Turn: ' }) + (tagVal(tags, '+nick') || '')
+          });
+          break;
+        case 'play':
+        case 'throw':
+          selectedCard = '';
+          pickTarget = false;
+          patchChannel(channel, {
+            lastEvent: ev,
+            last: tagVal(tags, '+card'),
+            lastNick: tagVal(tags, '+nick'),
+            lastAct: ev,
+            target: tagVal(tags, '+target'),
+            toast: playToast(ev, tagVal(tags, '+nick'), tagVal(tags, '+card'), tagVal(tags, '+target'))
+          });
+          break;
+        case 'timeout':
+          patchChannel(channel, {
+            lastEvent: ev,
+            toast: pick({
+              fr: (tagVal(tags, '+nick') || 'Un joueur') + ' n’a pas joué à temps et est éliminé.',
+              en: (tagVal(tags, '+nick') || 'A player') + ' did not play in time and is out.'
+            })
+          });
+          break;
+        case 'game_end':
+          selectedCard = '';
+          pickTarget = false;
+          setHand(channel, []);
+          setChannelState(channel, Object.assign(defaultState(), {
+            lastEvent: ev,
+            winner: tagVal(tags, '+winner'),
+            winKm: Number(tagVal(tags, '+km') || 0),
+            endWhy: tagVal(tags, '+why') || (tagVal(tags, '+by') ? 'stop' : ''),
+            toast: endToast(tags)
+          }));
+          break;
+        case 'cmd_err':
+          patchChannel(channel, {
+            lastEvent: ev,
+            toast: pick({ fr: 'Commande inconnue', en: 'Unknown command' })
+          });
+          break;
+        default:
+          break;
+      }
+    }
+
+    function playToast(ev, nick, card, target) {
+      var name = cardInfo(card).name;
+      if (ev === 'throw') {
+        return pick({ fr: (nick || '') + ' jette ' + name, en: (nick || '') + ' discards ' + name });
+      }
+      var text = pick({ fr: (nick || '') + ' joue ' + name, en: (nick || '') + ' plays ' + name });
+      if (target) text += pick({ fr: ' sur ', en: ' on ' }) + target;
+      return text;
+    }
+
+    function endToast(tags) {
+      var winner = tagVal(tags, '+winner');
+      if (winner) return pick({ fr: winner + ' gagne', en: winner + ' wins' });
+      if (tagVal(tags, '+why') === 'need2') {
+        return pick({ fr: 'Il faut au moins deux joueurs.', en: 'At least two players are needed.' });
+      }
+      if (tagVal(tags, '+by')) {
+        return pick({ fr: 'Partie arrêtée par ' + tagVal(tags, '+by'), en: 'Game stopped by ' + tagVal(tags, '+by') });
+      }
+      return pick({ fr: 'Partie terminée', en: 'Game over' });
+    }
+
+    function handlePrivate(tags) {
+      if (tagVal(tags, KB) !== 'v1') return;
+      var ev = tagVal(tags, EV);
+      var chan = tagVal(tags, '+chan');
+      if (!chan) return;
+      clearPendingCmd(chan);
+      if (ev === 'hand') {
+        setHand(chan, splitList(tagVal(tags, '+cards')));
+        return;
+      }
+      if (ev === 'block') {
+        var text = tagVal(tags, '+text');
+        patchChannel(chan, { block: text, toast: text });
+      }
+    }
+
+    function escapeIrcTag(val) {
+      return String(val || '')
+        .replace(/\\/g, '\\\\')
+        .replace(/\r/g, '\\r')
+        .replace(/\n/g, '\\n')
+        .replace(/;/g, '\\:')
+        .replace(/ /g, '\\s');
+    }
+
+    function sendIrc(orbit, line) {
+      try {
+        if (orbit && orbit.irc && orbit.irc.msg) orbit.irc.msg(orbit.state.active(), line);
+        else if (orbit && orbit.irc && orbit.irc.send) orbit.irc.send('PRIVMSG ' + orbit.state.active() + ' :' + line);
+      } catch (e) { /* ignore */ }
+    }
+
+    function sendCmd(orbit, buffer, name, arg) {
+      if (!orbit || !buffer || !name) return;
+      if (name !== 'sync' && !botReady(orbit, buffer)) {
+        var waiting = botPresence(orbit, buffer) === 'unknown';
+        patchChannel(buffer, {
+          toast: waiting
+            ? pick({ fr: 'Recherche du bot 1000 Bornes…', en: 'Looking for the 1000 Bornes bot…' })
+            : pick({ fr: 'Le bot 1000 Bornes est absent du salon.', en: 'The 1000 Bornes bot is offline.' })
+        });
+        return;
+      }
+      var target = resolveChannelName(orbit, buffer) || buffer;
+      var tags = '+kb=v1;+ev=cmd;+name=' + escapeIrcTag(name);
+      if (arg != null && String(arg) !== '') tags += ';+arg=' + escapeIrcTag(arg);
+      if (name !== 'sync') markPendingCmd(orbit, buffer);
+      try {
+        if (orbit.irc && orbit.irc.send) {
+          orbit.irc.send('@' + tags + ' TAGMSG ' + target);
+          return;
+        }
+      } catch (e) { /* ignore */ }
+      var fallback = {
+        go: '!go',
+        start: '!start',
+        play: '!j ' + (arg || ''),
+        throw: '!jeter ' + (arg || ''),
+        abandon: '!abandon',
+        stop: '!stop',
+        sync: ''
+      };
+      if (fallback[name]) sendIrc(orbit, fallback[name]);
+      else if (name !== 'sync') clearPendingCmd(buffer);
+    }
+
+    function requestSync(orbit, buffer) {
+      if (!botReady(orbit, buffer)) return;
+      var key = normChan(resolveChannelName(orbit, buffer) || buffer);
+      var now = Date.now();
+      if (syncAt[key] && now - syncAt[key] < 2500) return;
+      syncAt[key] = now;
+      sendCmd(orbit, buffer, 'sync');
+    }
+
+    function phaseBadge(game) {
+      if (game.phase === 'join') return pick({ fr: 'Inscription', en: 'Join' });
+      if (game.phase === 'play') return pick({ fr: 'Partie', en: 'Game' });
+      return pick({ fr: 'En attente', en: 'Idle' });
+    }
+
+    function viewBtns(mode) {
+      var layoutAct = mode === VIEW_SPLIT ? 'view-full' : 'view-split';
+      var layoutIcon = mode === VIEW_SPLIT ? 'full' : 'split';
+      var layoutTitle = mode === VIEW_SPLIT
+        ? pick({ fr: 'Jeu en plein écran', en: 'Fullscreen game' })
+        : pick({ fr: 'Jeu + tchat', en: 'Game + chat' });
+      var paneAct = mode === VIEW_CHAT ? 'view-full' : 'view-chat';
+      var paneIcon = mode === VIEW_CHAT ? 'game' : 'chat';
+      var paneTitle = mode === VIEW_CHAT
+        ? pick({ fr: 'Afficher le jeu', en: 'Show game' })
+        : pick({ fr: 'Afficher le tchat', en: 'Show chat' });
+      var chatBtn = '<button type="button" class="obn-head__btn' + (mode === VIEW_CHAT ? ' obn-head__btn--on' : '') +
+          (mode !== VIEW_CHAT && chatUnread ? ' obn-head__btn--ping' : '') +
+          '" data-act="' + paneAct + '" title="' + escHtml(paneTitle) + '">' + iconSvg(paneIcon) +
+          (mode !== VIEW_CHAT && chatUnread ? '<span class="obn-head__unread">' +
+            (chatUnread > 99 ? '99+' : String(chatUnread)) + '</span>' : '') +
+          '</button>';
+      return '<div class="obn-head__actions">' +
+        '<button type="button" class="obn-head__btn obn-head__desk" data-act="help" title="' +
+          escHtml(pick({ fr: 'Aide', en: 'Help' })) + '">?</button>' +
+        '<button type="button" class="obn-head__btn obn-head__desk" data-act="rules" title="' +
+          escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '">' + iconSvg('rules') + '</button>' +
+        '<button type="button" class="obn-head__btn obn-head__desk" data-act="settings" title="' +
+          escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '">' + iconSvg('gear') + '</button>' +
+        '<button type="button" class="obn-head__btn obn-head__desk' + (mode === VIEW_SPLIT ? ' obn-head__btn--on' : '') +
+          '" data-act="' + layoutAct + '" title="' + escHtml(layoutTitle) + '">' + iconSvg(layoutIcon) + '</button>' +
+        chatBtn +
+        '<button type="button" class="obn-head__btn obn-head__more' + (headMenuOpen ? ' obn-head__btn--on' : '') +
+          '" data-act="head-menu" aria-expanded="' + (headMenuOpen ? 'true' : 'false') + '" title="' +
+          escHtml(pick({ fr: 'Menu', en: 'Menu' })) + '">⋯</button>' +
+        '</div>' +
+        (headMenuOpen
+          ? '<div class="obn-head__menu" role="menu">' +
+            '<button type="button" role="menuitem" data-act="help">? ' + escHtml(pick({ fr: 'Aide', en: 'Help' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="rules">' + iconSvg('rules') + ' ' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="settings">' + iconSvg('gear') + ' ' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="' + layoutAct + '">' + iconSvg(layoutIcon) + ' ' + escHtml(layoutTitle) + '</button>' +
+            '</div>'
+          : '');
+    }
+
+    function cardHtml(id, opts) {
+      opts = opts || {};
+      var info = cardInfo(id);
+      var cls = 'obn-card obn-card--' + info.kind;
+      if (opts.playable) cls += ' obn-card--play';
+      if (opts.dim) cls += ' obn-card--dim';
+      if (opts.selected) cls += ' obn-card--on';
+      var inner = '<span class="obn-card__kind">' + escHtml(kindLabel(info.kind)) + '</span>' +
+        '<b>' + escHtml(info.short) + '</b>' +
+        '<span class="obn-card__name">' + escHtml(info.name) + '</span>';
+      if (opts.act) {
+        return '<button type="button" class="' + cls + '" data-act="' + opts.act + '" data-card="' +
+          escHtml(id) + '" title="' + escHtml(info.name) + '">' + inner + '</button>';
+      }
+      return '<div class="' + cls + '" title="' + escHtml(info.name) + '">' + inner + '</div>';
+    }
+
+    function kindLabel(kind) {
+      if (kind === 'km') return 'km';
+      if (kind === 'go') return pick({ fr: 'parade', en: 'remedy' });
+      if (kind === 'stop') return pick({ fr: 'attaque', en: 'hazard' });
+      if (kind === 'botte') return 'botte';
+      return '';
+    }
+
+    function meterHtml(km) {
+      var n = Math.max(0, Math.min(1000, Number(km) || 0));
+      return '<div class="obn-meter" title="' + n + ' / 1000 km">' +
+        '<span style="width:' + (n / 10) + '%"></span><b>' + n + ' km</b></div>';
+    }
+
+    function playerCardHtml(player, opts) {
+      opts = opts || {};
+      var bottes = (player.bottes || []).map(function (b) {
+        return '<span class="obn-botte">' + escHtml(cardInfo(b).short) + '</span>';
+      }).join('');
+      return '<article class="obn-seat' + (opts.turn ? ' obn-seat--turn' : '') + (opts.me ? ' obn-seat--me' : '') +
+        (opts.target ? ' obn-seat--pick' : '') + '"' +
+        (opts.target ? ' data-act="target" data-nick="' + escHtml(player.nick) + '"' : '') + '>' +
+        '<header><strong>' + escHtml(player.nick) + '</strong>' +
+        (opts.turn ? '<em>' + escHtml(pick({ fr: 'à jouer', en: 'to play' })) + '</em>' : '') +
+        '<span>' + (player.count || 0) + ' ' + escHtml(pick({ fr: 'cartes', en: 'cards' })) + '</span></header>' +
+        meterHtml(player.km) +
+        '<p>' + escHtml(statusLabel(player.status)) +
+        (player.limited ? ' · ' + escHtml(pick({ fr: 'limité 50', en: 'limited 50' })) : '') +
+        '</p>' +
+        (bottes ? '<div class="obn-bottes">' + bottes + '</div>' : '') +
+        '</article>';
+    }
+
+    function offlineHtml(presence) {
+      if (presence === 'unknown') {
+        return '<div class="obn-idle obn-offline" role="status">' +
+          '<div class="obn-idle__logo">1000</div>' +
+          '<p>' + escHtml(pick({ fr: 'Connexion au jeu…', en: 'Connecting to the game…' })) + '</p>' +
+          '<p class="obn-offline__txt">' + escHtml(pick({
+            fr: 'Recherche du bot 1000 Bornes dans le salon…',
+            en: 'Looking for the 1000 Bornes bot in the channel…'
+          })) + '</p></div>';
+      }
+      return '<div class="obn-idle obn-offline" role="status">' +
+        '<div class="obn-idle__logo">1000</div>' +
+        '<span class="obn-offline__badge">' + escHtml(pick({ fr: 'Bot absent', en: 'Bot offline' })) + '</span>' +
+        '<p>' + escHtml(pick({
+          fr: 'Le jeu n’est pas disponible actuellement',
+          en: 'The game is not available right now'
+        })) + '</p>' +
+        '<p class="obn-offline__txt">' + escHtml(pick({
+          fr: 'Le bot 1000 Bornes n’est pas dans le salon. La partie reprendra quand il sera reconnecté.',
+          en: 'The 1000 Bornes bot is not in the channel. The game will resume when it reconnects.'
+        })) + '</p></div>';
+    }
+
+    function brandCreditHtml() {
+      return '<div class="obn-by">' +
+        '<span class="obn-by__par">' + escHtml(pick({ fr: 'par', en: 'by' })) + '</span>' +
+        '<span class="obn-by__logo">' +
+          '<img src="/app/plugins/third/orbit-bornes/assets/logo-mark.png" alt="">' +
+          '<span class="obn-by__name">EntreNous</span>' +
+          '<span class="obn-by__chat">.chat</span>' +
+        '</span></div>';
+    }
+
+    function modalHtml(orbit) {
+      if (!modalKind) return '';
+      var body = '';
+      if (modalKind === 'help') {
+        body = '<h3>' + escHtml(pick({ fr: 'Aide 1000 Bornes', en: '1000 Bornes help' })) + '</h3>' +
+          '<ul class="obn-modal__list">' +
+          '<li><b>Lancer</b> — bouton ou <code>!go</code> : le premier joueur est inscrit tout de suite</li>' +
+          '<li><b>Rejoindre</b> — un second joueur ouvre le chrono, puis d’autres peuvent s’inscrire</li>' +
+          '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit ou un opérateur peut démarrer sans attendre</li>' +
+          '<li><b>Jouer</b> — choisis une carte, puis Jouer. Une attaque demande une cible</li>' +
+          '<li><b>Jeter</b> — choisis une carte, puis Jeter</li>' +
+          '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
+          '</ul>';
+      } else if (modalKind === 'rules') {
+        body = '<h3>' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</h3>' +
+          '<ul class="obn-modal__list">' +
+          '<li>Il faut au moins deux joueurs. Le but est d’atteindre exactement 1000 km.</li>' +
+          '<li>Un feu vert est nécessaire pour rouler. Au-delà de 1000 km, le joueur est éliminé.</li>' +
+          '<li>Les attaques visent un autre joueur. Une botte en main peut contrer l’attaque : c’est un coup fourré.</li>' +
+          '<li>Une botte posée rapporte 100 km et protège ensuite.</li>' +
+          '<li>La limite de vitesse empêche de jouer 75, 100 ou 200 tant qu’une fin de limite n’est pas posée.</li>' +
+          '</ul>';
+      } else if (modalKind === 'settings') {
+        var size = cardSize(orbit);
+        var hints = hintsOn(orbit);
+        body = '<h3>' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</h3>' +
+          '<div class="obn-set">' +
+          '<div class="obn-set__row"><span>' + escHtml(pick({ fr: 'Taille des cartes', en: 'Card size' })) + '</span>' +
+          '<div class="obn-set__opts">' +
+          '<button type="button" class="obn-btn ghost' + (size === 'normal' ? ' obn-btn--on' : '') + '" data-act="card-normal">Normal</button>' +
+          '<button type="button" class="obn-btn ghost' + (size === 'large' ? ' obn-btn--on' : '') + '" data-act="card-large">Grandes</button>' +
+          '</div></div>' +
+          '<div class="obn-set__row"><span>' + escHtml(pick({ fr: 'Surligner les cartes jouables', en: 'Highlight playable cards' })) + '</span>' +
+          '<button type="button" class="obn-btn ghost' + (hints ? ' obn-btn--on' : '') + '" data-act="toggle-hints">' +
+          (hints ? 'Oui' : 'Non') + '</button></div>' +
+          '</div>';
+      }
+      return '<div class="obn-modal" data-act="modal-close">' +
+        '<div class="obn-modal__box" data-stop="1">' + body +
+        '<button type="button" class="obn-btn" data-act="modal-close">' +
+        escHtml(pick({ fr: 'Fermer', en: 'Close' })) + '</button></div></div>';
+    }
+
+    function inGame(game, nick) {
+      var want = String(nick || '').toLowerCase();
+      return ((game && game.nicks) || []).some(function (n) {
+        return String(n).toLowerCase() === want;
+      });
+    }
+
+    function canStartNow(orbit, game) {
+      if (!game || game.phase !== 'join' || (game.nicks || []).length < 2) return false;
+      return inGame(game, myNick(orbit));
+    }
+
+    function stageHtml(orbit, game, hand) {
+      var me = myNick(orbit);
+      var mine = inGame(game, me);
+      var myTurn = game.phase === 'play' && String(game.turn || '').toLowerCase() === me.toLowerCase();
+      var hints = hintsOn(orbit);
+      var mePlayer = playerOf(game, me);
+      var left = remainingOf(game);
+
+      if (game.phase === 'idle') {
+        return '<div class="obn-idle">' +
+          '<div class="obn-brand"><div class="obn-idle__logo">1000 Bornes</div>' + brandCreditHtml() + '</div>' +
+          (game.winner
+            ? '<p class="obn-idle__ask">' + escHtml(game.winner) + ' ' +
+              escHtml(pick({ fr: 'gagne', en: 'wins' })) +
+              (game.winKm ? ' · ' + game.winKm + ' km' : '') + '</p>'
+            : '<p class="obn-idle__ask">' + escHtml(game.toast || pick({ fr: 'On joue ?', en: 'Shall we play?' })) + '</p>') +
+          '<button type="button" class="obn-btn obn-btn--start" data-act="start">' +
+            escHtml(pick({ fr: 'Lancer une partie de 1000 Bornes', en: 'Start a 1000 Bornes game' })) +
+          '</button></div>';
+      }
+
+      if (game.phase === 'join') {
+        var chips = (game.nicks || []).map(function (n) {
+          return '<span class="obn-chip">' + escHtml(n) + '</span>';
+        }).join('');
+        return '<div class="obn-idle">' +
+          '<div class="obn-idle__logo">1000 Bornes</div>' +
+          (left ? '<div class="obn-count"><span>' + left + '</span><small>s</small></div>' : '') +
+          '<p>' + escHtml(mine
+            ? ((game.nicks || []).length < 2
+              ? pick({ fr: 'Tu es inscrit. Il manque encore un joueur.', en: 'You are in. One more player is needed.' })
+              : pick({ fr: 'Tu es inscrit. La partie part à la fin du chrono.', en: 'You are in. The game starts when the timer ends.' }))
+            : pick({ fr: 'Une partie est ouverte. Rejoins-la.', en: 'A game is open. Join it.' })) + '</p>' +
+          '<div class="obn-chips">' + (chips || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
+          '<div class="obn-row">' +
+            (mine
+              ? '<button type="button" class="obn-btn ghost" data-act="leave">' +
+                escHtml(pick({ fr: 'Se désinscrire', en: 'Leave' })) + '</button>'
+              : '<button type="button" class="obn-btn" data-act="join">' +
+                escHtml(pick({ fr: 'Rejoindre la partie', en: 'Join game' })) + '</button>') +
+            (canStartNow(orbit, game)
+              ? '<button type="button" class="obn-btn" data-act="go">' +
+                escHtml(pick({ fr: 'Lancer maintenant', en: 'Start now' })) + '</button>'
+              : '') +
+          '</div></div>';
+      }
+
+      var seats = (game.players || []).map(function (p) {
+        var isMe = String(p.nick).toLowerCase() === me.toLowerCase();
+        return playerCardHtml(p, {
+          me: isMe,
+          turn: String(game.turn || '').toLowerCase() === String(p.nick).toLowerCase(),
+          target: pickTarget && !isMe && myTurn
+        });
+      }).join('');
+
+      var handHtml = (hand || []).map(function (card) {
+        var ok = hints && myTurn && canPlayCard(card, mePlayer);
+        return cardHtml(card, {
+          act: mine && myTurn ? 'select' : '',
+          playable: ok,
+          dim: hints && myTurn && !ok,
+          selected: selectedCard === card
+        });
+      }).join('');
+
+      var last = game.last
+        ? '<div class="obn-last">' + cardHtml(game.last) +
+          '<p>' + escHtml(playToast(game.lastAct || 'play', game.lastNick, game.last, game.target)) + '</p></div>'
+        : '<div class="obn-last obn-last--empty">' + escHtml(pick({ fr: 'Pioche · ', en: 'Deck · ' })) +
+          (game.deck || 0) + '</div>';
+
+      var actions = '';
+      if (myTurn && selectedCard) {
+        if (pickTarget) {
+          actions = '<p class="obn-hint">' + escHtml(pick({
+            fr: 'Choisis un joueur à attaquer.',
+            en: 'Pick a player to attack.'
+          })) + '</p>';
+        } else {
+          actions = '<div class="obn-row">' +
+            '<button type="button" class="obn-btn" data-act="play">' +
+              escHtml(pick({ fr: 'Jouer', en: 'Play' })) + '</button>' +
+            '<button type="button" class="obn-btn ghost" data-act="throw">' +
+              escHtml(pick({ fr: 'Jeter', en: 'Discard' })) + '</button>' +
+            '</div>';
+        }
+      } else if (myTurn) {
+        actions = '<p class="obn-hint">' + escHtml(pick({
+          fr: 'À toi. Choisis une carte, puis joue-la ou jette-la.',
+          en: 'Your turn. Pick a card, then play or discard it.'
+        })) + '</p>';
+      }
+
+      return '<div class="obn-table">' +
+        '<div class="obn-board">' + seats + '</div>' +
+        '<div class="obn-felt">' + last +
+          (left ? '<div class="obn-clockline">' + escHtml(pick({ fr: 'Temps pour jouer', en: 'Time to play' })) +
+            ' · ' + left + 's</div>' : '') +
+          (game.block ? '<div class="obn-block" role="status">' + escHtml(game.block) + '</div>' : '') +
+          actions +
+        '</div>' +
+        '<div class="obn-handwrap">' +
+          '<div class="obn-hand__label">' + escHtml(mine
+            ? pick({ fr: 'Ta main', en: 'Your hand' })
+            : pick({ fr: 'Tu n’es pas dans cette partie', en: 'You are not in this game' })) +
+            (hand.length ? ' · ' + hand.length : '') + '</div>' +
+          '<div class="obn-hand">' + (handHtml || '<span class="obn-more">—</span>') + '</div>' +
+        '</div></div>';
+    }
+
+    function fitHand(root) {
+      if (!root) return;
+      var hand = root.querySelector('.obn-hand');
+      if (!hand) return;
+      var cards = Array.prototype.slice.call(hand.querySelectorAll('.obn-card'));
+      hand.style.removeProperty('--obn-shift');
+      if (cards.length < 2) return;
+      if (!window.matchMedia('(max-width:720px)').matches) return;
+      var style = window.getComputedStyle(hand);
+      var pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      var avail = Math.max(0, hand.clientWidth - pad - 4);
+      var cw = cards[0].getBoundingClientRect().width;
+      var n = cards.length;
+      if (!cw || !avail) return;
+      var shift = n * cw > avail ? (n * cw - avail) / (n - 1) : 0;
+      var maxShift = Math.max(0, cw - 24);
+      if (shift > maxShift) shift = maxShift;
+      hand.style.setProperty('--obn-shift', (-Math.max(0, shift)).toFixed(2) + 'px');
+    }
+
+    function paintCountdown(root, left) {
+      if (!root) return;
+      var head = root.querySelector('.obn-clock');
+      if (head) {
+        head.textContent = left ? left + 's' : '';
+        head.hidden = !left;
+      }
+      var line = root.querySelector('.obn-clockline');
+      if (line && left) {
+        line.textContent = pick({ fr: 'Temps pour jouer', en: 'Time to play' }) + ' · ' + left + 's';
+      }
+      var box = root.querySelector('.obn-count span');
+      if (box && left) box.textContent = String(left);
+    }
+
+    function injectStyles() {
+      var el = document.getElementById('orbit-bornes-css');
+      if (!el) {
+        el = document.createElement('style');
+        el.id = 'orbit-bornes-css';
+        document.head.appendChild(el);
+      }
+      el.textContent = [
+        '.obn-panel{position:relative;flex:0 0 auto;width:100%;z-index:20;border-bottom:1px solid rgba(14,116,144,.35);background:#0f2740;color:#f8fafc;font-size:13px;font-family:var(--font,system-ui,sans-serif);display:flex;flex-direction:column;min-height:0;overflow:hidden;box-sizing:border-box}',
+        '.obn-panel[hidden]{display:none!important}',
+        '.obn-panel--full,.obn-panel--split{flex:1 1 auto;min-height:0;max-height:100%;border-bottom:0}',
+        '.obn-panel--chat{flex:0 0 auto;min-height:0;height:auto!important;max-height:none!important}',
+        '.obn-panel--chat .obn-stage{display:none!important}',
+        'html.obn-full,html.obn-full body,body.obn-full{overflow:hidden;width:100%;max-width:100%;margin:0;padding:0;height:100%;min-height:100svh;min-height:100dvh}',
+        'body.obn-full .main{display:flex!important;flex-direction:column;overflow:hidden;min-height:0;width:100%!important;max-width:none!important;margin:0!important;padding:0!important;height:100svh!important;height:100dvh!important;max-height:100svh!important;max-height:100dvh!important}',
+        'html.obn-full .chan-hero,html.obn-full .messages,html.obn-full .composer,html.obn-full .main__room-bg,html.obn-full .empty,body.obn-full .chan-hero,body.obn-full .messages,body.obn-full .composer,body.obn-full .main__room-bg,body.obn-full .empty,body.obn-full .composer textarea,body.obn-full form.composer{display:none!important;height:0!important;min-height:0!important;max-height:0!important;overflow:hidden!important;visibility:hidden!important;pointer-events:none!important;opacity:0!important;margin:0!important;padding:0!important;border:0!important;flex:none!important;resize:none!important}',
+        'body.obn-full #obn-dom-panel{flex:1 1 0;min-height:0;width:100%;max-width:none;margin:0;overflow:hidden;display:flex;flex-direction:column;box-sizing:border-box}',
+        'body.obn-full .modal,body.obn-split .modal{z-index:400}',
+        '@media(max-width:880px){body.obn-full .app,body.obn-full #app,body.obn-full .shell,body.obn-full .layout{width:100%!important;max-width:none!important;margin:0!important;padding:0!important;height:100%!important;min-height:100svh!important}body.obn-full .topbar{z-index:60!important;position:relative}body.obn-full .sidebar,body.obn-full .side,body.obn-full .rail,body.obn-full aside.sidebar,body.obn-full .members,body.obn-full .memberlist,body.obn-split .sidebar,body.obn-split .side,body.obn-split .rail,body.obn-split aside.sidebar,body.obn-split .members,body.obn-split .memberlist{z-index:90!important}body.obn-full .nav-backdrop,body.obn-split .nav-backdrop{z-index:80!important}}',
+        '@media(min-width:1000px){body.obn-split .main{display:grid!important;grid-template-columns:minmax(28rem,1.25fr) minmax(14rem,.7fr);grid-template-rows:auto auto 1fr auto;align-items:stretch;overflow:hidden}body.obn-split .topbar{grid-column:1/-1;grid-row:1}body.obn-split .main__room-bg{grid-column:2;grid-row:2/4;height:auto!important}body.obn-split #obn-dom-panel{grid-column:1;grid-row:2/-1;min-width:0;min-height:0;overflow:hidden;display:flex;flex-direction:column;border-bottom:0;border-right:1px solid rgba(14,116,144,.35)}body.obn-split .chan-hero{grid-column:2;grid-row:2}body.obn-split .messages{grid-column:2;grid-row:3;min-height:0}body.obn-split .composer{grid-column:2;grid-row:4}body.obn-split .main>:not(.topbar):not(#obn-dom-panel):not(.main__room-bg):not(.chan-hero):not(.messages):not(.composer){grid-column:2}}',
+        '@media(max-width:999px){body.obn-split .main{display:flex;flex-direction:column;overflow:hidden}body.obn-split #obn-dom-panel{flex:0 1 auto;min-height:0;max-height:min(58vh,calc(100dvh - 12rem));overflow:hidden}body.obn-split .messages{flex:1 1 auto;min-height:8rem}}',
+        '.obn-head{position:relative;display:flex;align-items:center;gap:.45rem;padding:.42rem .7rem;background:#0e7490;color:#fff;flex:0 0 auto;z-index:30;min-width:0}',
+        '.obn-head__logo{min-width:34px;height:28px;padding:0 .35rem;border-radius:8px;background:#fbbf24;color:#111;font-weight:900;display:inline-flex;align-items:center;justify-content:center;font-size:.68rem;flex:0 0 auto}',
+        '.obn-head__title{font-weight:800;font-size:.92rem;letter-spacing:.04em;flex:0 0 auto}',
+        '.obn-head__badge{font-size:.68rem;font-weight:800;padding:.16rem .6rem;border-radius:999px;background:rgba(255,255,255,.16);flex:0 0 auto;white-space:nowrap}',
+        '.obn-head__actions{margin-left:auto;display:flex;gap:.28rem;flex:0 0 auto}',
+        '.obn-head__btn.obn-head__more,.obn-head__menu{display:none}',
+        '.obn-head__menu{position:absolute;top:calc(100% + 6px);right:.45rem;z-index:50;min-width:12.5rem;padding:.35rem;border-radius:12px;background:#102033;color:#fff;border:1px solid rgba(255,255,255,.14);box-shadow:0 14px 28px rgba(0,0,0,.35);flex-direction:column;gap:.2rem}',
+        '.obn-head__menu button{display:flex;align-items:center;gap:.55rem;width:100%;border:0;border-radius:9px;background:transparent;color:#fff;padding:.55rem .65rem;font-weight:800;text-align:left;cursor:pointer}',
+        '.obn-head__btn{position:relative;border:0;background:rgba(255,255,255,.16);color:#fff;min-width:36px;min-height:34px;border-radius:9px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;padding:0;font-weight:800}',
+        '.obn-head__unread{position:absolute;top:-5px;right:-5px;min-width:1.15rem;height:1.15rem;padding:0 .22rem;border-radius:999px;background:#dc2626;color:#fff;font-size:.62rem;font-weight:800;line-height:1.15rem;text-align:center}',
+        '.obn-head__btn--ping{box-shadow:0 0 0 2px rgba(250,204,21,.8)}',
+        '.obn-head__btn--on{background:rgba(250,204,21,.38)}',
+        '.obn-head__btn svg{width:18px;height:18px;display:block}',
+        '.obn-toast{flex:1;min-width:0;opacity:.92;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
+        '.obn-clock{font-variant-numeric:tabular-nums;background:#082f49;border:1px solid #fbbf24;border-radius:999px;padding:.15rem .55rem;color:#fde68a;flex:0 0 auto}',
+        '.obn-waitbot{display:flex;align-items:center;justify-content:center;gap:.45rem;margin:.4rem .6rem 0;padding:.38rem .7rem;border-radius:999px;background:#082f49;border:1px solid #fbbf24;color:#fde68a;font-weight:800;font-size:.82rem;align-self:center}',
+        '.obn-waitbot__glass{width:18px;height:18px;flex:0 0 auto;fill:#fbbf24;animation:obn-glass 1.1s ease-in-out infinite}',
+        '.obn-waitbot__sand{fill:#fff3a3}',
+        '@keyframes obn-glass{0%,100%{transform:rotate(0deg)}45%{transform:rotate(180deg)}55%{transform:rotate(180deg)}}',
+        '.obn-stage{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;overflow:auto}',
+        '.obn-idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem;padding:1.2rem;text-align:center}',
+        '.obn-idle__logo{font-size:clamp(2rem,7vw,3.6rem);font-weight:900;letter-spacing:.04em;color:#fbbf24;text-shadow:3px 3px 0 #082f49}',
+        '.obn-idle__ask{margin:0;font-size:clamp(1.2rem,3vw,1.8rem);font-weight:900;color:#fde68a}',
+        '.obn-brand{display:flex;align-items:center;justify-content:center;gap:.55rem .7rem;flex-wrap:wrap}',
+        '.obn-by{display:inline-flex;align-items:center;gap:.28rem;color:#dbeafe;font-size:.78rem;font-weight:700}',
+        '.obn-by__logo{display:inline-flex;align-items:center;gap:.22rem;background:#fff;border-radius:999px;padding:.16rem .38rem .16rem .22rem}',
+        '.obn-by__logo img{width:22px;height:24px;object-fit:contain;display:block}',
+        '.obn-by__name{font-style:italic;font-weight:800;color:#1557d6}',
+        '.obn-by__chat{font-weight:800;font-size:.72em;color:#fff;background:#1d4ed8;border-radius:.4rem;padding:.08rem .28rem}',
+        '.obn-offline__badge{font-size:.78rem;font-weight:800;padding:.2rem .7rem;border-radius:999px;background:#b91c1c;color:#fff}',
+        '.obn-offline__txt{max-width:28rem;opacity:.88;line-height:1.4}',
+        '.obn-count{display:flex;align-items:baseline;gap:.2rem;padding:.2rem .9rem;border-radius:16px;background:#082f49;border:3px solid #fbbf24}',
+        '.obn-count span{font-size:2.6rem;font-weight:900;color:#fbbf24;font-variant-numeric:tabular-nums}',
+        '.obn-chips,.obn-row{display:flex;flex-wrap:wrap;gap:.45rem;justify-content:center}',
+        '.obn-chip{padding:.28rem .7rem;border-radius:999px;background:rgba(255,255,255,.12);font-weight:800}',
+        '.obn-btn{border:0;border-radius:10px;background:#fbbf24;color:#111;font-weight:800;padding:.55rem .9rem;cursor:pointer}',
+        '.obn-btn.ghost{background:rgba(255,255,255,.12);color:#fff}',
+        '.obn-btn--on{outline:2px solid #fbbf24}',
+        '.obn-btn--start{animation:obn-pulse 1.4s ease-in-out infinite}',
+        '@keyframes obn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}',
+        '.obn-table{flex:1;display:flex;flex-direction:column;min-height:0;gap:.55rem;padding:.6rem}',
+        '.obn-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5rem,1fr));gap:.5rem}',
+        '.obn-seat{background:#163554;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:.55rem .65rem}',
+        '.obn-seat--turn{outline:2px solid #fbbf24}',
+        '.obn-seat--me{background:#1b4668}',
+        '.obn-seat--pick{cursor:pointer;outline:2px dashed #fbbf24}',
+        '.obn-seat header{display:flex;gap:.4rem;align-items:baseline;justify-content:space-between}',
+        '.obn-seat em{font-style:normal;color:#fbbf24;font-weight:800;font-size:.72rem}',
+        '.obn-seat p{margin:.25rem 0 0;opacity:.9}',
+        '.obn-meter{position:relative;height:1.15rem;margin-top:.35rem;border-radius:999px;background:#082033;overflow:hidden}',
+        '.obn-meter span{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#fbbf24)}',
+        '.obn-meter b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.72rem}',
+        '.obn-bottes{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}',
+        '.obn-botte{font-size:.68rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;background:#854d0e;color:#fde68a}',
+        '.obn-felt{display:flex;flex-direction:column;align-items:center;gap:.45rem}',
+        '.obn-last{display:flex;align-items:center;gap:.7rem}',
+        '.obn-last p,.obn-hint,.obn-clockline{margin:0;font-weight:700}',
+        '.obn-block{padding:.4rem .7rem;border-radius:10px;background:#7f1d1d;font-weight:800}',
+        '.obn-handwrap{margin-top:auto}',
+        '.obn-hand__label{font-size:.72rem;font-weight:800;opacity:.85;margin:0 0 .25rem .2rem}',
+        '.obn-hand{display:flex;align-items:flex-end;overflow-x:auto;padding:.45rem .2rem .2rem;min-height:118px}',
+        '.obn-hand .obn-card{margin-left:var(--obn-shift, .35rem)}',
+        '.obn-hand .obn-card:first-child{margin-left:0}',
+        '.obn-card{--cw:78px;--ch:108px;width:var(--cw);height:var(--ch);border-radius:12px;border:2px solid rgba(255,255,255,.85);display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;padding:.3rem;box-sizing:border-box;color:#fff;font:inherit;cursor:default;flex:0 0 auto}',
+        'button.obn-card{cursor:pointer}',
+        '.obn-panel--large .obn-card{--cw:92px;--ch:126px}',
+        '.obn-card b{font-size:1.05rem;line-height:1.05;text-align:center}',
+        '.obn-card__kind,.obn-card__name{font-size:.62rem;font-weight:800;opacity:.9;text-align:center}',
+        '.obn-card--km{background:#1d4ed8}',
+        '.obn-card--go{background:#15803d}',
+        '.obn-card--stop{background:#b91c1c}',
+        '.obn-card--botte{background:#a16207}',
+        '.obn-card--play{outline:3px solid #fbbf24}',
+        '.obn-card--on{transform:translateY(-8px);box-shadow:0 10px 16px rgba(0,0,0,.35)}',
+        '.obn-card--dim{opacity:.5}',
+        '.obn-modal{position:absolute;inset:0;background:rgba(2,8,16,.62);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
+        '.obn-modal__box{width:min(34rem,100%);background:#102033;border-radius:14px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
+        '.obn-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
+        '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
+        '.obn-set__opts{display:flex;gap:.35rem}',
+        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}}'
+      ].join('');
+    }
+
+    function renderDomPanel(orbit, root) {
+      var buffer = orbit.state.active();
+      var on = isBornesChannel(orbit, buffer);
+      var c = cfg(orbit);
+      var mode = getViewMode(orbit);
+      if (!on) {
+        root.hidden = true;
+        root.innerHTML = '';
+        clearShellLayout();
+        return;
+      }
+      var game = getChannelState(buffer);
+      var presence = noteBotPresence(orbit, buffer);
+      var botOffline = presence !== 'present';
+      if (game.phase === 'idle' && !c.showWhenIdle && !botOffline) {
+        root.hidden = true;
+        clearShellLayout();
+        return;
+      }
+      root.hidden = false;
+      root.classList.toggle('obn-panel--large', cardSize(orbit) === 'large');
+      root.classList.toggle('obn-panel--offline', botOffline);
+      var left = botOffline ? 0 : remainingOf(game);
+      var hand = getHand(buffer);
+      var badge = botOffline
+        ? (presence === 'unknown'
+          ? pick({ fr: 'Connexion', en: 'Connecting' })
+          : pick({ fr: 'Bot absent', en: 'Bot offline' }))
+        : phaseBadge(game);
+      var toast = botOffline
+        ? (presence === 'unknown'
+          ? pick({ fr: 'Recherche du bot 1000 Bornes…', en: 'Looking for the 1000 Bornes bot…' })
+          : pick({ fr: 'Bot 1000 Bornes déconnecté', en: '1000 Bornes bot disconnected' }))
+        : (game.toast || '');
+      root.innerHTML =
+        '<div class="obn-head">' +
+          '<span class="obn-head__logo">1000</span>' +
+          '<span class="obn-head__title">Bornes</span>' +
+          '<span class="obn-head__badge">' + escHtml(badge) + '</span>' +
+          '<span class="obn-toast">' + escHtml(toast) + '</span>' +
+          (left ? '<span class="obn-clock">' + left + 's</span>' : '') +
+          viewBtns(mode) +
+        '</div>' +
+        waitBotHtml(resolveChannelName(orbit, buffer) || buffer) +
+        '<div class="obn-stage">' + (botOffline ? offlineHtml(presence) : stageHtml(orbit, game, hand)) + '</div>' +
+        modalHtml(orbit);
+
+      root.onclick = function (ev) {
+        var closer = ev.target.closest('[data-act="modal-close"]');
+        if (closer && (ev.target === closer || closer.classList.contains('obn-modal') || ev.target.closest('.obn-modal__box .obn-btn'))) {
+          modalKind = '';
+          emit();
+          return;
+        }
+        if (ev.target.classList.contains('obn-modal')) {
+          modalKind = '';
+          emit();
+          return;
+        }
+        var btn = ev.target.closest('[data-act]');
+        if (headMenuOpen && !ev.target.closest('.obn-head__menu') && !(btn && btn.getAttribute('data-act') === 'head-menu')) {
+          headMenuOpen = false;
+          if (!btn) { emit(); return; }
+        }
+        if (!btn) return;
+        var act = btn.getAttribute('data-act');
+        if (act === 'head-menu') { headMenuOpen = !headMenuOpen; emit(); return; }
+        if (act === 'view-full') { headMenuOpen = false; setViewMode(orbit, VIEW_FULL); return; }
+        if (act === 'view-split') { headMenuOpen = false; setViewMode(orbit, VIEW_SPLIT); return; }
+        if (act === 'view-chat') { headMenuOpen = false; setViewMode(orbit, VIEW_CHAT); return; }
+        if (act === 'help') { headMenuOpen = false; modalKind = 'help'; emit(); return; }
+        if (act === 'rules') { headMenuOpen = false; modalKind = 'rules'; emit(); return; }
+        if (act === 'settings') { headMenuOpen = false; modalKind = 'settings'; emit(); return; }
+        if (act === 'card-normal') { try { orbit.storage.set(STORAGE_CARD, 'normal'); } catch (e) {} emit(); return; }
+        if (act === 'card-large') { try { orbit.storage.set(STORAGE_CARD, 'large'); } catch (e) {} emit(); return; }
+        if (act === 'toggle-hints') {
+          try { orbit.storage.set(STORAGE_HINTS, hintsOn(orbit) ? '0' : '1'); } catch (e) {}
+          emit();
+          return;
+        }
+        if (act === 'start' || act === 'join') { sendCmd(orbit, buffer, 'go'); return; }
+        if (act === 'go') { sendCmd(orbit, buffer, 'start'); return; }
+        if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
+        if (act === 'select') {
+          var card = btn.getAttribute('data-card') || '';
+          selectedCard = selectedCard === card ? '' : card;
+          pickTarget = false;
+          emit();
+          return;
+        }
+        if (act === 'throw') {
+          if (selectedCard) sendCmd(orbit, buffer, 'throw', selectedCard);
+          return;
+        }
+        if (act === 'play') {
+          if (!selectedCard) return;
+          if (HAZARDS[selectedCard]) {
+            pickTarget = true;
+            emit();
+            return;
+          }
+          sendCmd(orbit, buffer, 'play', selectedCard);
+          return;
+        }
+        if (act === 'target') {
+          var nick = btn.getAttribute('data-nick') || '';
+          if (selectedCard && nick) sendCmd(orbit, buffer, 'play', selectedCard + ' ' + nick);
+        }
+      };
+      applyViewMode(orbit, mode);
+      fitHand(root);
+    }
+
+    function mountDomPanel(orbit) {
+      var on = isBornesChannel(orbit, orbit.state.active());
+      var root = document.getElementById('obn-dom-panel');
+      if (!on || isBouncerSession(orbit)) {
+        if (root) {
+          root.hidden = true;
+          root.innerHTML = '';
+        }
+        clearShellLayout();
+        return;
+      }
+      if (!root) {
+        root = document.createElement('div');
+        root.id = 'obn-dom-panel';
+        root.className = 'obn-panel';
+        root.setAttribute('role', 'region');
+        root.setAttribute('aria-label', '1000 Bornes');
+      }
+      var main = document.querySelector('.main');
+      var topbar = main && main.querySelector('.topbar');
+      if (!main || !topbar) return;
+      if (root.parentNode !== main) {
+        topbar.insertAdjacentElement('afterend', root);
+      }
+      renderDomPanel(orbit, root);
+    }
+
+    Orbit.plugin('orbit-bornes', function (orbit, log) {
+      pluginOrbit = orbit;
+      viewMode = getViewMode(orbit);
+      injectStyles();
+      console.info('[orbit-bornes] loaded v' + BORNES_VER);
+      setTimeout(function () { chatBadgeArmed = true; }, 800);
+      if (orbit.requireVisualDisplay) {
+        orbit.requireVisualDisplay({
+          label: '1000 Bornes',
+          inChannel: function (ch) { return isBornesChannel(orbit, ch); }
+        });
+      }
+
+      function syncDom() {
+        try { mountDomPanel(orbit); } catch (e) { console.error('[orbit-bornes] panel', e); }
+      }
+
+      subscribe(function () { syncDom(); });
+      window.addEventListener('resize', fitPanelToViewport);
+      window.addEventListener('orientationchange', fitPanelToViewport);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', fitPanelToViewport);
+        window.visualViewport.addEventListener('scroll', fitPanelToViewport);
+      }
+
+      orbit.on('raw', function (msg) {
+        var cmd = String(msg.command || '').toUpperCase();
+        if (cmd === 'PRIVMSG' || cmd === 'NOTICE') {
+          noteIncomingChat(orbit, msg);
+          return;
+        }
+        if (cmd === 'JOIN' || cmd === 'PART' || cmd === 'QUIT' || cmd === 'KICK'
+            || cmd === 'NICK' || cmd === '353' || cmd === '366') {
+          syncDom();
+          setTimeout(syncDom, 0);
+          return;
+        }
+        if (cmd !== 'TAGMSG') return;
+        var tags = msg.tags || {};
+        if (tagVal(tags, KB) !== 'v1') return;
+        var target = (msg.params && msg.params[0]) || '';
+        if (!isChannelName(target)) {
+          handlePrivate(tags);
+          log('orbit-bornes', tagVal(tags, EV), 'private');
+          return;
+        }
+        if (!isBornesChannel(orbit, target)) return;
+        handleEvent(target, tags);
+        log('orbit-bornes', tagVal(tags, EV), target);
+      });
+
+      orbit.on('buffer.active', function () {
+        var buf = orbit.state.active();
+        selectedCard = '';
+        pickTarget = false;
+        if (isBornesChannel(orbit, buf)) requestSync(orbit, buf);
+        syncDom();
+      });
+      orbit.on('connected', syncDom);
+      orbit.on('status', syncDom);
+      setInterval(function () {
+        var buf = orbit.state.active();
+        if (!buf || !isBornesChannel(orbit, buf)) return;
+        var key = normChan(resolveChannelName(orbit, buf) || buf);
+        var presence = botPresence(orbit, buf);
+        if (botPresenceAt[key] !== presence) {
+          syncDom();
+          return;
+        }
+        var root = document.getElementById('obn-dom-panel');
+        if (!root || root.hidden) return;
+        if (presence !== 'present') return;
+        var game = getChannelState(buf);
+        paintCountdown(root, remainingOf(game));
+      }, 250);
+
+      orbit.addCommand('bornes', {
+        help: pick({ fr: 'Lancer une partie de 1000 Bornes', en: 'Start a 1000 Bornes game' }),
+        run: function () {
+          var buf = orbit.state.active();
+          if (!buf || !isBornesChannel(orbit, buf)) {
+            orbit.notify('1000 Bornes', pick({ fr: 'Ouvrez #1000Bornes.chat d\'abord.', en: 'Open #1000Bornes.chat first.' }));
+            return;
+          }
+          if (!botReady(orbit, buf)) {
+            orbit.notify('1000 Bornes', pick({
+              fr: 'Le jeu n\'est pas disponible actuellement (bot absent).',
+              en: 'The game is not available right now (bot offline).'
+            }));
+            return;
+          }
+          sendCmd(orbit, buf, 'go');
+        }
+      });
+
+      log('orbit-bornes ready');
+    });
+  }
+
+  boot(0);
+})();
