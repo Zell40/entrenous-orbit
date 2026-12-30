@@ -476,6 +476,7 @@
       var cmd = String(msg.command || '').toUpperCase();
       if (cmd === 'TAGMSG' || cmd === 'NOTICE' || cmd === 'PRIVMSG') {
         if (tagVal(msg.tags, PIN) === 'v1') {
+          notePinDisplay(msg.tags || {}, (msg.params && msg.params[msg.params.length - 1]) || '');
           var chan = pinChannel(msg);
           if (chan) applyPinTags(chan, msg.tags || {});
           else holdPin(msg);
@@ -487,6 +488,8 @@
           var text = (msg.params && msg.params[msg.params.length - 1]) || '';
           var where = pinChannel(msg);
           var body = plain(text);
+          if (startsPinNotice(text)) notePinDisplay(msg.tags || {}, text);
+          else if (pinWrapContinuation(text)) return;
           if (!where && /^(Pinned topic \d+:|Sujet épinglé \d+|Pinned topics are now |Les sujets épinglés sont maintenant )/.test(body)) {
             holdPin(msg);
             return;
@@ -724,6 +727,40 @@
       return /^(Les sujets épinglés|Pinned topics|Aucun sujet épinglé|There are no pinned topics|Aucune proposition en attente|There are no proposals waiting|Sujet épinglé \d+|Pinned topic \d+|Le sujet épinglé \d+|Proposition \d+ par |Proposal \d+ by |\d+ sujet\(s\) épinglé|\d+ pinned topic|\d+ : |\d+: )/i.test(body);
     }
 
+    /** Anope coupe les notices à 100 caractères. Seule la première ligne
+     *  commence par « Sujet épinglé » ; la suite doit rester invisible aussi. */
+    var pinWrapFull = '';
+    var pinWrapUntil = 0;
+
+    function startsPinNotice(text) {
+      return /^(?:Sujet épinglé \d+|Pinned topic \d+|Le sujet épinglé \d+)\b/i.test(plain(text));
+    }
+
+    function notePinDisplay(tags, text) {
+      var full = plain(tagVal(tags, '+text'));
+      var body = plain(text);
+      if (!full && startsPinNotice(text)) {
+        var head = body.match(/^(?:Sujet épinglé \d+|Pinned topic \d+|Le sujet épinglé \d+)\s*:\s*(.*)$/i);
+        if (head) full = head[1];
+      }
+      if (!full) return;
+      if (body && body.indexOf(full) !== -1) {
+        pinWrapFull = '';
+        pinWrapUntil = 0;
+        return;
+      }
+      pinWrapFull = full;
+      pinWrapUntil = Date.now() + 4000;
+    }
+
+    function pinWrapContinuation(text) {
+      if (!pinWrapFull || Date.now() > pinWrapUntil) return false;
+      var body = plain(text);
+      if (!body || pinWrapFull.indexOf(body) === -1) return false;
+      pinWrapUntil = Date.now() + 4000;
+      return true;
+    }
+
     var recoverWait = Object.create(null);
     var recoverTries = Object.create(null);
     var listed = Object.create(null);
@@ -760,6 +797,8 @@
       reserve = Object.create(null);
       pending = Object.create(null);
       heldPins = [];
+      pinWrapFull = '';
+      pinWrapUntil = 0;
       recoverTries = Object.create(null);
       listed = Object.create(null);
       Object.keys(listing).forEach(cancelListing);
@@ -1344,9 +1383,16 @@
       if (!message) return false;
       var cmd = String(message.command || '').toUpperCase();
       if (cmd !== 'NOTICE' && cmd !== 'PRIVMSG') return false;
-      if (tagVal(message.tags, PIN) === 'v1') return true;
+      if (tagVal(message.tags, PIN) === 'v1') {
+        notePinDisplay(message.tags || {}, message.text || '');
+        return true;
+      }
       if (!/^chanserv$/i.test(String(message.nick || ''))) return false;
-      return pinsDisplayNotice(message.text || '');
+      if (pinsDisplayNotice(message.text || '')) {
+        if (startsPinNotice(message.text || '')) notePinDisplay(message.tags || {}, message.text || '');
+        return true;
+      }
+      return pinWrapContinuation(message.text || '');
     });
 
     orbit.on('raw', onRaw);
