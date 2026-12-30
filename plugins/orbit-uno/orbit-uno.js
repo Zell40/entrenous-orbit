@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 29;
+  var UNO_VER = 30;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1651,6 +1651,7 @@
       var canPlayAny = myTurn && !game.pick && (hand || []).some(function (card) {
         return canPlay(card, game, hand);
       });
+      var mustDraw = playableDraw && (hand || []).length > 0 && !canPlayAny;
       var handHtml = (hand || []).map(function (card, idx) {
         var ok = hints && myTurn && !game.pick && canPlay(card, game, hand);
         return cardHtml(card, {
@@ -1700,8 +1701,8 @@
             '<div class="ouno-pile">' +
               '<div class="ouno-pile__label">' + escHtml(pick({ fr: 'Pioche', en: 'Draw' })) +
                 ' · ' + (game.deck || 0) + '</div>' +
-              cardHtml('', { back: true, hero: true, act: playableDraw ? 'draw' : '', dim: !playableDraw, draw: playableDraw }) +
-              (playableDraw ? '<div class="ouno-pile__hint">' + escHtml(pick({ fr: 'Clique pour piocher', en: 'Click to draw' })) + '</div>' : '') +
+              cardHtml('', { back: true, hero: true, act: playableDraw ? 'draw' : '', dim: !playableDraw, draw: mustDraw }) +
+              (mustDraw ? '<div class="ouno-pile__hint">' + escHtml(pick({ fr: 'Clique pour piocher', en: 'Click to draw' })) + '</div>' : '') +
             '</div>' +
             '<div class="ouno-pile">' +
               '<div class="ouno-pile__label">' + escHtml(pick({ fr: 'Pose', en: 'Discard' })) + '</div>' +
@@ -1813,7 +1814,7 @@
         '.ouno-card--empty{background:rgba(255,255,255,.08);border-style:dashed}',
         '.ouno-card--play{outline:3px solid #FFD100;transform:translateY(-8px)}',
         '.ouno-card--draw{outline:3px solid #FFD100;cursor:pointer;animation:ouno-drawcue 1s ease-in-out infinite}',
-        '.ouno-card--draw:hover,.ouno-card--draw:focus-visible{animation:none;transform:translateY(-10px) scale(1.06);outline-offset:3px}',
+        '.ouno-card--draw:hover,.ouno-card--draw:focus-visible{outline-offset:3px}',
         '.ouno-pile__hint{font-size:.72rem;font-weight:800;color:#FFD100;letter-spacing:.02em}',
         '@keyframes ouno-drawcue{0%,100%{transform:translateY(0) scale(1);box-shadow:0 5px 12px rgba(0,0,0,.32),0 0 0 0 rgba(255,209,0,.65)}50%{transform:translateY(-8px) scale(1.05);box-shadow:0 12px 18px rgba(0,0,0,.35),0 0 0 8px rgba(255,209,0,.28)}}',
         '.ouno-card--dim{opacity:.55;filter:saturate(.7)}',
@@ -1901,9 +1902,7 @@
         '.ouno-btn--pass{font-size:1.05rem;padding:.62rem 1.2rem;border-radius:999px;border:3px solid #fff;box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35);animation:ouno-pass 1.05s ease-in-out infinite}',
         '.ouno-btn--pass:hover,.ouno-btn--pass:focus-visible{background:#fff3a3;outline:none}',
         '.ouno-btn--pass-quiet{padding:.32rem .7rem;font-size:.86rem;font-weight:700}',
-        '.ouno-btn--start{padding:.7rem 1.25rem;font-size:1.02rem;border-radius:999px;border:3px solid #111;background:#FFD100;box-shadow:0 5px 0 #b45309,0 0 0 4px rgba(255,209,0,.28),0 12px 22px rgba(0,0,0,.28);animation:ouno-start 1.2s ease-in-out infinite;transition:transform .16s ease,background .16s ease,box-shadow .16s ease,filter .16s ease}',
-        '.ouno-btn--start:hover,.ouno-btn--start:focus-visible{animation:none;transform:translateY(-4px) scale(1.06);background:#ffe566;filter:brightness(1.04);box-shadow:0 9px 0 #b45309,0 0 0 6px rgba(255,243,163,.72),0 16px 28px rgba(0,0,0,.34);outline:none}',
-        '.ouno-btn--start:active{animation:none;transform:translateY(2px) scale(1.01);box-shadow:0 2px 0 #b45309,0 0 0 3px rgba(255,209,0,.4),0 6px 12px rgba(0,0,0,.28)}',
+        '.ouno-btn--start{padding:.7rem 1.25rem;font-size:1.02rem;border-radius:999px;border:3px solid #111;background:#FFD100;box-shadow:0 5px 0 #b45309,0 0 0 4px rgba(255,209,0,.28),0 12px 22px rgba(0,0,0,.28);animation:ouno-start 1.2s ease-in-out infinite}',
         '@keyframes ouno-pass{0%,100%{transform:scale(1);box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35)}50%{transform:scale(1.08);box-shadow:0 0 0 10px rgba(255,209,0,.22),0 10px 22px rgba(0,0,0,.4)}}',
         '@keyframes ouno-start{0%,100%{transform:translateY(0) scale(1);box-shadow:0 5px 0 #b45309,0 0 0 4px rgba(255,209,0,.28),0 12px 22px rgba(0,0,0,.28)}50%{transform:translateY(-3px) scale(1.05);box-shadow:0 8px 0 #b45309,0 0 0 10px rgba(255,209,0,.16),0 16px 26px rgba(0,0,0,.32)}}',
         '.ouno-row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
