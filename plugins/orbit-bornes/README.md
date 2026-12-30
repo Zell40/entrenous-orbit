@@ -9,7 +9,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 ## Prérequis
 
 - Orbit avec `on('raw')` et **message-tags**
-- Plugin Limnoria **MilleBornes** ≥ 1.1 chargé (`#1000Bornes.chat`)
+- Plugin Limnoria **MilleBornes** ≥ 1.2 chargé (`#1000Bornes.chat`)
 
 ## Installation
 
@@ -23,7 +23,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
   "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=2"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=3"
 ]
 ```
 
@@ -39,7 +39,8 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 | `play` / `throw` / `turn` / `timeout` / `game_end` | temps forts |
 | `block` (privé) | refus de jeu affiché sur la table |
 
-Commandes Orbit : `go`, `start`, `play`, `throw`, `sync`, `abandon`.
+Commandes Orbit : `go`, `start`, `solo`, `play`, `throw`, `sync`, `abandon`.
+Si tu es seul, le chrono d’inscription part dès le lancement : personne d’autre = partie contre l’IA, ou bouton **Jouer sans attendre contre IA**.
 Une attaque s’envoie avec la cible : `+name=play` `+arg=RedLight Bob`.
 
 ## Développement local (WSL)

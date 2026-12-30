@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 2;
+  var BORNES_VER = 3;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -515,6 +515,7 @@
         winKm: 0,
         block: '',
         endWhy: '',
+        bots: [],
         updatedAt: 0
       };
     }
@@ -638,14 +639,43 @@
         lastNick: tagVal(tags, '+lastnick'),
         lastAct: tagVal(tags, '+lastact'),
         target: tagVal(tags, '+target'),
+        bots: splitList(tagVal(tags, '+bots')),
         block: '',
-        toast: phaseToast(phase, tagVal(tags, '+turn'))
+        toast: phaseToast(phase, tagVal(tags, '+turn'), splitList(tagVal(tags, '+bots')))
       });
     }
 
-    function phaseToast(phase, turn) {
+    function isAiNick(game, nick) {
+      var n = String(nick || '').toLowerCase();
+      if (!n) return false;
+      var bots = (game && game.bots) || [];
+      if (bots.some(function (b) { return String(b).toLowerCase() === n; })) return true;
+      return n === 'ia' || /^ia\d+$/.test(n);
+    }
+
+    function humanCount(game) {
+      return ((game && game.nicks) || []).filter(function (n) {
+        return !isAiNick(game, n);
+      }).length;
+    }
+
+    function canForceAi(orbit, game) {
+      if (!game || game.phase !== 'join') return false;
+      var humans = ((game && game.nicks) || []).filter(function (n) {
+        return !isAiNick(game, n);
+      });
+      if (humans.length !== 1) return false;
+      return String(humans[0] || '').toLowerCase() === String(myNick(orbit) || '').toLowerCase();
+    }
+
+    function phaseToast(phase, turn, bots) {
       if (phase === 'join') return pick({ fr: 'Inscriptions ouvertes', en: 'Join now' });
-      if (phase === 'play' && turn) return pick({ fr: 'Tour de ', en: 'Turn: ' }) + turn;
+      if (phase === 'play' && turn) {
+        if (isAiNick({ bots: bots || [] }, turn)) {
+          return pick({ fr: 'Tour de l’IA', en: 'AI turn' });
+        }
+        return pick({ fr: 'Tour de ', en: 'Turn: ' }) + turn;
+      }
       return '';
     }
 
@@ -880,6 +910,7 @@
       var fallback = {
         go: '!go',
         start: '!start',
+        solo: '!solo',
         play: '!j ' + (arg || ''),
         throw: '!jeter ' + (arg || ''),
         abandon: '!abandon',
@@ -948,6 +979,9 @@
 
     function cardHtml(id, opts) {
       opts = opts || {};
+      if (opts.back) {
+        return '<div class="obn-card obn-card--back" aria-hidden="true"><b>1000</b><span>Bornes</span></div>';
+      }
       var info = cardInfo(id);
       var cls = 'obn-card obn-card--' + info.kind;
       if (opts.playable) cls += ' obn-card--play';
@@ -985,7 +1019,9 @@
       return '<article class="obn-seat' + (opts.turn ? ' obn-seat--turn' : '') + (opts.me ? ' obn-seat--me' : '') +
         (opts.target ? ' obn-seat--pick' : '') + '"' +
         (opts.target ? ' data-act="target" data-nick="' + escHtml(player.nick) + '"' : '') + '>' +
-        '<header><strong>' + escHtml(player.nick) + '</strong>' +
+        '<header><strong>' + escHtml(player.nick) +
+        (opts.ai ? ' <span class="obn-ai">' + escHtml(pick({ fr: 'IA', en: 'AI' })) + '</span>' : '') +
+        '</strong>' +
         (opts.turn ? '<em>' + escHtml(pick({ fr: 'à jouer', en: 'to play' })) + '</em>' : '') +
         '<span>' + (player.count || 0) + ' ' + escHtml(pick({ fr: 'cartes', en: 'cards' })) + '</span></header>' +
         meterHtml(player.km) +
@@ -1035,9 +1071,10 @@
       if (modalKind === 'help') {
         body = '<h3>' + escHtml(pick({ fr: 'Aide 1000 Bornes', en: '1000 Bornes help' })) + '</h3>' +
           '<ul class="obn-modal__list">' +
-          '<li><b>Lancer</b> — bouton ou <code>!go</code> : le premier joueur est inscrit tout de suite</li>' +
-          '<li><b>Rejoindre</b> — un second joueur ouvre le chrono, puis d’autres peuvent s’inscrire</li>' +
-          '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit ou un opérateur peut démarrer sans attendre</li>' +
+          '<li><b>Lancer</b> — bouton ou <code>!go</code> : le premier joueur est inscrit et le chrono démarre</li>' +
+          '<li><b>Rejoindre</b> — d’autres joueurs peuvent s’inscrire avant la fin du chrono</li>' +
+          '<li><b>Jouer sans attendre contre IA</b> — si tu es seul, la partie part tout de suite contre l’IA</li>' +
+          '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
           '<li><b>Jouer</b> — choisis une carte, puis Jouer. Une attaque demande une cible</li>' +
           '<li><b>Jeter</b> — choisis une carte, puis Jeter</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
@@ -1045,7 +1082,7 @@
       } else if (modalKind === 'rules') {
         body = '<h3>' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</h3>' +
           '<ul class="obn-modal__list">' +
-          '<li>Il faut au moins deux joueurs. Le but est d’atteindre exactement 1000 km.</li>' +
+          '<li>Le but est d’atteindre exactement 1000 km. S’il n’y a qu’un joueur, une IA peut prendre la place du second.</li>' +
           '<li>Un feu vert est nécessaire pour rouler. Au-delà de 1000 km, le joueur est éliminé.</li>' +
           '<li>Les attaques visent un autre joueur. Une botte en main peut contrer l’attaque : c’est un coup fourré.</li>' +
           '<li>Une botte posée rapporte 100 km et protège ensuite.</li>' +
@@ -1080,8 +1117,30 @@
     }
 
     function canStartNow(orbit, game) {
-      if (!game || game.phase !== 'join' || (game.nicks || []).length < 2) return false;
+      if (!game || game.phase !== 'join' || humanCount(game) < 2) return false;
       return inGame(game, myNick(orbit));
+    }
+
+    function welcomeCardsHtml() {
+      return '<div class="obn-welcome" aria-hidden="true">' +
+        cardHtml('', { back: true }) +
+        cardHtml('200') +
+        cardHtml('GreenLight') +
+        cardHtml('Priority') +
+        cardHtml('RedLight') +
+        '</div>';
+    }
+
+    function prepCardsHtml() {
+      return '<div class="obn-prep" aria-hidden="true">' +
+        '<div class="obn-prep__deck">' + cardHtml('', { back: true }) + '</div>' +
+        '<div class="obn-prep__fan">' +
+          cardHtml('', { back: true }) +
+          cardHtml('200') +
+          cardHtml('GreenLight') +
+          cardHtml('Priority') +
+          cardHtml('100') +
+        '</div></div>';
     }
 
     function stageHtml(orbit, game, hand) {
@@ -1095,6 +1154,7 @@
       if (game.phase === 'idle') {
         return '<div class="obn-idle">' +
           '<div class="obn-brand"><div class="obn-idle__logo">1000 Bornes</div>' + brandCreditHtml() + '</div>' +
+          welcomeCardsHtml() +
           (game.winner
             ? '<p class="obn-idle__ask">' + escHtml(game.winner) + ' ' +
               escHtml(pick({ fr: 'gagne', en: 'wins' })) +
@@ -1107,14 +1167,22 @@
 
       if (game.phase === 'join') {
         var chips = (game.nicks || []).map(function (n) {
-          return '<span class="obn-chip">' + escHtml(n) + '</span>';
+          return '<span class="obn-chip' + (isAiNick(game, n) ? ' obn-chip--ai' : '') + '">' +
+            escHtml(n) +
+            (isAiNick(game, n) ? ' <span class="obn-ai">' + escHtml(pick({ fr: 'IA', en: 'AI' })) + '</span>' : '') +
+            '</span>';
         }).join('');
+        var alone = humanCount(game) < 2;
         return '<div class="obn-idle">' +
           '<div class="obn-idle__logo">1000 Bornes</div>' +
+          prepCardsHtml() +
           (left ? '<div class="obn-count"><span>' + left + '</span><small>s</small></div>' : '') +
           '<p>' + escHtml(mine
-            ? ((game.nicks || []).length < 2
-              ? pick({ fr: 'Tu es inscrit. Il manque encore un joueur.', en: 'You are in. One more player is needed.' })
+            ? (alone
+              ? pick({
+                fr: 'Tu es inscrit. Si personne d’autre ne rejoint, la partie partira contre l’IA.',
+                en: 'You are in. If nobody else joins, the game starts against the AI.'
+              })
               : pick({ fr: 'Tu es inscrit. La partie part à la fin du chrono.', en: 'You are in. The game starts when the timer ends.' }))
             : pick({ fr: 'Une partie est ouverte. Rejoins-la.', en: 'A game is open. Join it.' })) + '</p>' +
           '<div class="obn-chips">' + (chips || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
@@ -1124,6 +1192,10 @@
                 escHtml(pick({ fr: 'Se désinscrire', en: 'Leave' })) + '</button>'
               : '<button type="button" class="obn-btn" data-act="join">' +
                 escHtml(pick({ fr: 'Rejoindre la partie', en: 'Join game' })) + '</button>') +
+            (canForceAi(orbit, game)
+              ? '<button type="button" class="obn-btn obn-btn--solo" data-act="solo">' +
+                escHtml(pick({ fr: 'Jouer sans attendre contre IA', en: 'Play the AI without waiting' })) + '</button>'
+              : '') +
             (canStartNow(orbit, game)
               ? '<button type="button" class="obn-btn" data-act="go">' +
                 escHtml(pick({ fr: 'Lancer maintenant', en: 'Start now' })) + '</button>'
@@ -1135,6 +1207,7 @@
         var isMe = String(p.nick).toLowerCase() === me.toLowerCase();
         return playerCardHtml(p, {
           me: isMe,
+          ai: isAiNick(game, p.nick),
           turn: String(game.turn || '').toLowerCase() === String(p.nick).toLowerCase(),
           target: pickTarget && !isMe && myTurn
         });
@@ -1291,6 +1364,35 @@
         '.obn-btn--on{outline:2px solid #fbbf24}',
         '.obn-btn--start{animation:obn-pulse 1.4s ease-in-out infinite}',
         '@keyframes obn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}',
+        '.obn-btn--solo{background:#0e7490;color:#fff;border:2px solid #082f49;box-shadow:0 3px 0 #082f49}',
+        '.obn-btn--solo:hover,.obn-btn--solo:focus-visible{background:#0891b2;transform:translateY(-1px);outline:none}',
+        '.obn-ai{display:inline-flex;align-items:center;padding:.05rem .35rem;border-radius:999px;background:#fbbf24;color:#111;font-size:.62rem;font-weight:900;letter-spacing:.04em}',
+        '.obn-chip--ai{background:rgba(251,191,36,.22)}',
+        '.obn-welcome{display:flex;align-items:flex-end;justify-content:center;height:9.6rem;margin:.1rem 0}',
+        '.obn-welcome .obn-card{--cw:78px;--ch:112px;margin-left:-16px;box-shadow:0 12px 22px rgba(0,0,0,.38)}',
+        '.obn-welcome .obn-card__kind,.obn-welcome .obn-card__name,.obn-prep .obn-card__kind,.obn-prep .obn-card__name{display:none}',
+        '.obn-welcome .obn-card b,.obn-prep .obn-card b{font-size:.78rem}',
+        '.obn-welcome .obn-card:first-child{margin-left:0}',
+        '.obn-welcome .obn-card:nth-child(1){transform:rotate(-18deg) translateY(10px)}',
+        '.obn-welcome .obn-card:nth-child(2){transform:rotate(-8deg) translateY(3px)}',
+        '.obn-welcome .obn-card:nth-child(3){transform:translateY(-8px);z-index:2}',
+        '.obn-welcome .obn-card:nth-child(4){transform:rotate(9deg) translateY(3px)}',
+        '.obn-welcome .obn-card:nth-child(5){transform:rotate(18deg) translateY(10px)}',
+        '.obn-prep{position:relative;width:min(22rem,94%);height:8.2rem;margin:.05rem 0 .1rem}',
+        '.obn-prep__deck{position:absolute;left:.2rem;bottom:.35rem;z-index:1}',
+        '.obn-prep__deck .obn-card{--cw:50px;--ch:74px;box-shadow:0 8px 16px rgba(0,0,0,.34)}',
+        '.obn-prep__fan{position:absolute;left:50%;bottom:0;display:flex;align-items:flex-end;justify-content:center;transform:translateX(-42%)}',
+        '.obn-prep__fan .obn-card{--cw:62px;--ch:90px;margin-left:-14px;box-shadow:0 10px 18px rgba(0,0,0,.36);animation:obn-deal 3.4s ease-in-out infinite}',
+        '.obn-prep__fan .obn-card:first-child{margin-left:0}',
+        '.obn-prep__fan .obn-card:nth-child(1){--r:-16deg;--y:8px;animation-delay:0s}',
+        '.obn-prep__fan .obn-card:nth-child(2){--r:-7deg;--y:2px;animation-delay:.18s}',
+        '.obn-prep__fan .obn-card:nth-child(3){--r:0deg;--y:-8px;animation-delay:.36s;z-index:2}',
+        '.obn-prep__fan .obn-card:nth-child(4){--r:8deg;--y:2px;animation-delay:.54s}',
+        '.obn-prep__fan .obn-card:nth-child(5){--r:16deg;--y:8px;animation-delay:.72s}',
+        '@keyframes obn-deal{0%{opacity:0;transform:translate(-78px,16px) rotate(-26deg) scale(.82)}16%{opacity:1}38%,72%{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}100%{opacity:.15;transform:translate(10px,-8px) rotate(10deg) scale(.9)}}',
+        '.obn-card--back{background:linear-gradient(145deg,#0e7490,#082f49);border-color:#fbbf24;color:#fde68a}',
+        '.obn-card--back b{font-size:.95rem}',
+        '.obn-card--back span{font-size:.62rem;font-weight:800}',
         '.obn-table{flex:1;display:flex;flex-direction:column;min-height:0;gap:.55rem;padding:.6rem}',
         '.obn-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5rem,1fr));gap:.5rem}',
         '.obn-seat{background:#163554;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:.55rem .65rem}',
@@ -1331,7 +1433,8 @@
         '.obn-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
         '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
         '.obn-set__opts{display:flex;gap:.35rem}',
-        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}}'
+        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}}',
+        '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
     }
 
@@ -1417,6 +1520,7 @@
         }
         if (act === 'start' || act === 'join') { sendCmd(orbit, buffer, 'go'); return; }
         if (act === 'go') { sendCmd(orbit, buffer, 'start'); return; }
+        if (act === 'solo') { sendCmd(orbit, buffer, 'solo'); return; }
         if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
         if (act === 'select') {
           var card = btn.getAttribute('data-card') || '';
