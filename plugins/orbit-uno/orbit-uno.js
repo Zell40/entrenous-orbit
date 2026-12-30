@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 46;
+  var UNO_VER = 47;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -42,6 +42,9 @@
     var pendingCmd = Object.create(null);
     var pendingShowTimers = Object.create(null);
     var pendingGiveUpTimers = Object.create(null);
+    var shownHands = Object.create(null);
+    var heldHands = Object.create(null);
+    var heldHandTimers = Object.create(null);
     var playHoldUntil = 0;
     var viewMode = VIEW_FULL;
     var chatUnread = 0;
@@ -552,11 +555,48 @@
     }
 
     function getHand(channel) {
-      return store.hands[normChan(channel)] || [];
+      var key = normChan(channel);
+      if (heldHands[key]) return shownHands[key] || [];
+      return store.hands[key] || [];
+    }
+
+    function releaseHeldHand(channel) {
+      var key = normChan(channel);
+      if (!heldHands[key]) return;
+      heldHands[key] = false;
+      shownHands[key] = (store.hands[key] || []).slice();
+      if (heldHandTimers[key]) clearTimeout(heldHandTimers[key]);
+      heldHandTimers[key] = 0;
+      emit();
+    }
+
+    function holdPenaltyHand(channel, visible) {
+      var key = normChan(channel);
+      if (!heldHands[key]) {
+        shownHands[key] = (visible || getHand(channel) || []).slice();
+        heldHands[key] = true;
+      }
+      if (heldHandTimers[key]) clearTimeout(heldHandTimers[key]);
+      heldHandTimers[key] = setTimeout(function () {
+        releaseHeldHand(channel);
+      }, 8000);
     }
 
     function setHand(channel, cards) {
-      store.hands[normChan(channel)] = cards;
+      var key = normChan(channel);
+      var next = cards || [];
+      var visible = getHand(channel);
+      store.hands[key] = next;
+      if (!next.length) {
+        heldHands[key] = false;
+        shownHands[key] = [];
+        if (heldHandTimers[key]) clearTimeout(heldHandTimers[key]);
+        heldHandTimers[key] = 0;
+      } else {
+        var grew = next.length - visible.length;
+        if (grew === 2 || grew === 4) holdPenaltyHand(channel, visible);
+        else if (!heldHands[key]) shownHands[key] = next.slice();
+      }
       emit();
     }
 
@@ -705,14 +745,18 @@
         var after = countOf({ counts: counts }, nick);
         if (after > before) {
           var n = after - before;
+          var penalty = penaltyDraw(top, n);
           pendingDraws.push({
             channel: key,
             nick: nick,
             n: n,
-            penalty: penaltyDraw(top, n),
+            penalty: penalty,
             card: top,
             chosen: color || ''
           });
+          if (penalty && pluginOrbit && String(nick).toLowerCase() === myNickKey(pluginOrbit)) {
+            holdPenaltyHand(channel, getHand(channel));
+          }
         }
       });
     }
@@ -731,6 +775,12 @@
             card: top,
             chosen: color || cardParts(top).c
           });
+          if (pluginOrbit && String(nick).toLowerCase() === myNickKey(pluginOrbit)) {
+            var vis = getHand(channel);
+            var extra = after - 7;
+            if (vis.length > 7) vis = vis.slice(0, Math.max(0, vis.length - extra));
+            holdPenaltyHand(channel, vis);
+          }
         }
       });
     }
@@ -1284,15 +1334,17 @@
       root.appendChild(layer);
       clearTimeout(playDrawFx._t);
       playDrawFx._t = setTimeout(function () {
-        if (!layer.parentNode) return;
-        if (closeup && !reduce) {
+        var mine = penalty && pluginOrbit && String(nick).toLowerCase() === myNickKey(pluginOrbit);
+        if (layer.parentNode && closeup && !reduce) {
           slidePenaltyCards(pluginOrbit || orbit, root, layer, nick, n, penalty);
           playDrawFx._t = setTimeout(function () {
             if (layer.parentNode) layer.remove();
+            if (mine) releaseHeldHand(orbit.state.active());
           }, 1200);
           return;
         }
-        layer.remove();
+        if (layer.parentNode) layer.remove();
+        if (mine) releaseHeldHand(orbit.state.active());
       }, reduce ? 1400 : (closeup ? 2100 : 1200));
     }
 
