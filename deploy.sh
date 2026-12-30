@@ -338,6 +338,9 @@ UNO_DIR="plugins/third/orbit-uno"
 mkdir -p "$WEBROOT/$UNO_DIR"
 cp -f "$PLUGINS_REPO/plugins/orbit-uno/orbit-uno.js" \
       "$WEBROOT/$UNO_DIR/"
+mkdir -p "$WEBROOT/$UNO_DIR/assets"
+cp -f "$PLUGINS_REPO/plugins/orbit-uno/assets/logo-mark.png" \
+      "$WEBROOT/$UNO_DIR/assets/"
 
 # CallerID / contrôle parental (ACCEPT + modes)
 CALLERID_DIR="plugins/third/orbit-callerid"
@@ -605,6 +608,10 @@ log "verified orbit-harrypotter (plugin file + config.json entry)"
 
 if [ ! -f "$WEBROOT/$UNO_DIR/orbit-uno.js" ]; then
   log "ERROR: missing $WEBROOT/$UNO_DIR/orbit-uno.js after overlay"
+  exit 1
+fi
+if [ ! -f "$WEBROOT/$UNO_DIR/assets/logo-mark.png" ]; then
+  log "ERROR: missing $WEBROOT/$UNO_DIR/assets/logo-mark.png after overlay"
   exit 1
 fi
 if ! grep -q 'orbit-uno' "$WEBROOT/config.json"; then
