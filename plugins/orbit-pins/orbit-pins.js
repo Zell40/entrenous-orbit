@@ -182,6 +182,8 @@
     var heldPins = [];
 
     function pinChannel(msg) {
+      var tagged = tagVal(msg && msg.tags, '+chan');
+      if (isChannelName(tagged)) return tagged;
       var target = (msg.params && msg.params[0]) || '';
       if (isChannelName(target)) return target;
       if (isChannelName(joinChan)) return joinChan;
@@ -216,6 +218,7 @@
         published[key] = true;
         beginSync(chan);
         if (!wasShown) bump();
+        scheduleRecover(chan);
         return;
       }
       if (ev === 'set') {
@@ -498,6 +501,8 @@
         var joined = (msg.params && msg.params[0]) || '';
         if (me && who === me && isChannelName(joined)) {
           joinChan = joined;
+          recoverTries[norm(joined)] = 0;
+          delete listed[norm(joined)];
           flushHeldPins();
           scheduleRecover(joined);
         }
@@ -605,6 +610,7 @@
       if (!job) return;
       if (job.timer) clearTimeout(job.timer);
       delete listing[key];
+      listed[key] = true;
       var next = copyPins(job.pins);
       var changed = !samePins(reserve[key], next);
       reserve[key] = next;
@@ -698,6 +704,10 @@
       if (job.timer) clearTimeout(job.timer);
       delete syncing[key];
       var live = pins[key] || {};
+      if (!Object.keys(job.seen).length) {
+        scheduleRecover(key);
+        return;
+      }
       var changed = false;
       Object.keys(live).forEach(function (slot) {
         if (job.seen[slot]) return;
@@ -716,19 +726,29 @@
 
     var recoverWait = Object.create(null);
     var recoverTries = Object.create(null);
+    var listed = Object.create(null);
+    function pinsMissing(chan) {
+      var key = norm(chan);
+      if (!key || published[key] === false || listed[key]) return false;
+      return publishedList(chan).length === 0;
+    }
+
     function scheduleRecover(chan) {
       var key = norm(chan);
       if (!key || recoverWait[key]) return;
       recoverWait[key] = true;
       setTimeout(function () {
         delete recoverWait[key];
-        if (published[key] !== undefined) return;
+        if (!pinsMissing(chan)) return;
         if (!identified()) {
           recoverTries[key] = (recoverTries[key] || 0) + 1;
-          if (recoverTries[key] < 10) scheduleRecover(chan);
+          if (recoverTries[key] < 30) scheduleRecover(chan);
           return;
         }
+        if ((recoverTries[key] || 0) >= 4) return;
         sendPins(chan, 'LIST');
+        recoverTries[key] = (recoverTries[key] || 0) + 1;
+        if (recoverTries[key] < 4) scheduleRecover(chan);
       }, 700);
     }
 
@@ -741,6 +761,7 @@
       pending = Object.create(null);
       heldPins = [];
       recoverTries = Object.create(null);
+      listed = Object.create(null);
       Object.keys(listing).forEach(cancelListing);
       Object.keys(syncing).forEach(function (key) {
         if (syncing[key] && syncing[key].timer) clearTimeout(syncing[key].timer);
@@ -1286,10 +1307,26 @@
       var chan = activeChannel();
 
       useEffect(function () {
-        injectCss();
-        watchNews();
-        if (ensureHost()) setReady(true);
-        placeBesideNews();
+        var stop = false;
+        var timer = 0;
+        var tries = 0;
+        function tick() {
+          if (stop) return;
+          injectCss();
+          watchNews();
+          if (ensureHost()) {
+            setReady(true);
+            placeBesideNews();
+            return;
+          }
+          tries += 1;
+          if (tries < 40) timer = window.setTimeout(tick, 150);
+        }
+        tick();
+        return function () {
+          stop = true;
+          if (timer) window.clearTimeout(timer);
+        };
       });
 
       if (!ready || !hostEl || !chan || (!wantsCard(chan) && !wantsLauncher(chan))) {
