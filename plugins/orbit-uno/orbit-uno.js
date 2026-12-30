@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 30;
+  var UNO_VER = 31;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1056,6 +1056,50 @@
       return root.querySelector('.ouno-opps');
     }
 
+    function flyDrawCards(orbit, root, layer, nick, n, fromPile) {
+      var target = drawTarget(root, orbit, nick);
+      if (!root || !layer || !target) return;
+      var rootBox = root.getBoundingClientRect();
+      var to = target.getBoundingClientRect();
+      var fromLeft;
+      var fromTop;
+      if (fromPile) {
+        var pile = root.querySelector('.ouno-piles .ouno-card');
+        if (!pile) return;
+        var from = pile.getBoundingClientRect();
+        fromLeft = from.left - rootBox.left + from.width / 2 - 21;
+        fromTop = from.top - rootBox.top;
+      } else {
+        fromLeft = rootBox.width / 2 - 21;
+        fromTop = rootBox.height * 0.38;
+      }
+      var cards = Math.max(1, Math.min(4, n));
+      for (var i = 0; i < cards; i++) {
+        var card = document.createElement('div');
+        card.className = 'ouno-drawfx__card';
+        card.style.left = Math.round(fromLeft + i * 6) + 'px';
+        card.style.top = Math.round(fromTop + i * 3) + 'px';
+        card.style.setProperty('--dx', Math.round((to.left + to.width / 2) - (rootBox.left + fromLeft + 21) - i * 6) + 'px');
+        card.style.setProperty('--dy', Math.round((to.top + to.height / 2) - (rootBox.top + fromTop + 31)) + 'px');
+        card.style.animationDelay = (i * 0.08) + 's';
+        card.dataset.delay = String(i * 0.08);
+        layer.appendChild(card);
+      }
+    }
+
+    function slidePenaltyCards(orbit, root, layer, nick, n, penalty) {
+      if (!layer || !layer.parentNode || layer.dataset.phase === 'slide') return;
+      layer.dataset.phase = 'slide';
+      layer.dataset.slidAt = String(Date.now());
+      layer.className = 'ouno-drawfx';
+      layer.innerHTML = '';
+      var label = document.createElement('div');
+      label.className = 'ouno-drawfx__label';
+      label.textContent = drawLabel(orbit, nick, n, penalty || Number(layer.dataset.penalty || 0));
+      layer.appendChild(label);
+      flyDrawCards(orbit, root, layer, nick, n, false);
+    }
+
     function playDrawFx(orbit, root, nick, n, penalty, played, chosen) {
       if (!root || !n) return;
       var old = root.querySelector('.ouno-drawfx');
@@ -1076,37 +1120,40 @@
         layer.appendChild(show);
       } else {
         layer.appendChild(label);
-        var pile = root.querySelector('.ouno-piles .ouno-card');
-        var target = drawTarget(root, orbit, nick);
-        if (!reduce && pile && target) {
-          var rootBox = root.getBoundingClientRect();
-          var from = pile.getBoundingClientRect();
-          var to = target.getBoundingClientRect();
-          var cards = Math.max(1, Math.min(4, n));
-          for (var i = 0; i < cards; i++) {
-            var card = document.createElement('div');
-            card.className = 'ouno-drawfx__card';
-            card.style.left = Math.round(from.left - rootBox.left + from.width / 2 - 21 + i * 6) + 'px';
-            card.style.top = Math.round(from.top - rootBox.top + i * 3) + 'px';
-            card.style.setProperty('--dx', Math.round((to.left + to.width / 2) - (from.left + from.width / 2) - i * 6) + 'px');
-            card.style.setProperty('--dy', Math.round((to.top + to.height / 2) - (from.top + from.height / 2)) + 'px');
-            card.style.animationDelay = (i * 0.08) + 's';
-            card.dataset.delay = String(i * 0.08);
-            layer.appendChild(card);
-          }
-        }
+        if (!reduce) flyDrawCards(orbit, root, layer, nick, n, true);
       }
       layer.dataset.started = String(Date.now());
+      layer.dataset.nick = nick || '';
+      layer.dataset.n = String(n);
+      layer.dataset.penalty = String(penalty || 0);
       root.appendChild(layer);
       clearTimeout(playDrawFx._t);
       playDrawFx._t = setTimeout(function () {
-        if (layer.parentNode) layer.remove();
-      }, reduce ? 1400 : (closeup ? 2200 : 1200));
+        if (!layer.parentNode) return;
+        if (closeup && !reduce) {
+          slidePenaltyCards(pluginOrbit || orbit, root, layer, nick, n, penalty);
+          playDrawFx._t = setTimeout(function () {
+            if (layer.parentNode) layer.remove();
+          }, 1200);
+          return;
+        }
+        layer.remove();
+      }, reduce ? 1400 : (closeup ? 2100 : 1200));
     }
 
     function resumeDrawFx(layer) {
       if (!layer || !layer.dataset.started) return;
-      var elapsed = Math.max(0, (Date.now() - Number(layer.dataset.started)) / 1000);
+      var sliding = layer.dataset.phase === 'slide';
+      if (!sliding && layer.classList.contains('ouno-drawfx--penalty')) {
+        var waited = Date.now() - Number(layer.dataset.started);
+        if (waited >= 2100) {
+          var root = document.getElementById('ouno-dom-panel');
+          slidePenaltyCards(pluginOrbit, root, layer, layer.dataset.nick || '', Number(layer.dataset.n || 0), Number(layer.dataset.penalty || 0));
+          sliding = layer.dataset.phase === 'slide';
+        }
+      }
+      var origin = sliding ? Number(layer.dataset.slidAt || layer.dataset.started) : Number(layer.dataset.started);
+      var elapsed = Math.max(0, (Date.now() - origin) / 1000);
       var nodes = layer.querySelectorAll('.ouno-drawfx__label, .ouno-drawfx__card, .ouno-drawfx__show');
       for (var i = 0; i < nodes.length; i++) {
         var base = Number(nodes[i].dataset.delay || 0);
@@ -1365,12 +1412,15 @@
           escHtml(pick({ fr: 'S’inscrire pour la prochaine manche', en: 'Sign up for the next round' })) +
           '</button></div>';
       }
+      var leave = '<button type="button" class="ouno-btn ghost" data-act="leave">' +
+        escHtml(pick({ fr: 'Se désinscrire', en: 'Leave game' })) + '</button>';
       if (humans.length <= 1) {
         return '<div class="ouno-row">' +
           '<button type="button" class="ouno-btn" data-act="solo">' +
           escHtml(pick({ fr: 'Rejouer contre l’IA', en: 'Play AI again' })) + '</button>' +
           (game.waitMore ? '' : '<button type="button" class="ouno-btn ghost" data-act="wait">' +
             escHtml(pick({ fr: 'Attendre d’autres joueurs', en: 'Wait for other players' })) + '</button>') +
+          leave +
           '</div>';
       }
       var ready = isReady(game, me);
@@ -1379,7 +1429,7 @@
         escHtml(ready
           ? pick({ fr: 'Tu es prêt', en: 'You are ready' })
           : pick({ fr: 'Je suis prêt', en: 'I am ready' })) +
-        '</button></div>';
+        '</button>' + leave + '</div>';
     }
 
     function formatPlayTime(sec) {
@@ -1533,6 +1583,7 @@
           '<li><b>Jouer</b> — clique une carte de ta main, ou <code>j R5</code></li>' +
           '<li><b>Piocher / Passer</b> — la pioche pulse quand il faut piocher, puis Passer si besoin</li>' +
           '<li><b>Couleur</b> — après un joker ou un +4, choisis Rouge / Vert / Bleu / Jaune</li>' +
+          '<li><b>Se désinscrire</b> — à la fin d’une manche, si tu ne veux pas continuer</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!pause</code> <code>!stop</code></li>' +
           '</ul>';
       } else if (modalKind === 'rules') {
@@ -2140,6 +2191,7 @@
           sendCmd(orbit, buffer, 'solo');
           return;
         }
+        if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
         if (act === 'draw') { sendCmd(orbit, buffer, 'draw'); return; }
         if (act === 'pass') { sendCmd(orbit, buffer, 'pass'); return; }
         if (act === 'play') {
