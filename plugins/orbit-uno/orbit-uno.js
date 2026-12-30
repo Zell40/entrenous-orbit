@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 35;
+  var UNO_VER = 36;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -523,6 +523,7 @@
         nextRound: false,
         waitMore: false,
         ready: [],
+        queue: [],
         block: '',
         timeoutNote: '',
         endWhy: '',
@@ -831,6 +832,7 @@
         nextRound: tagVal(tags, '+next') === '1',
         waitMore: tagVal(tags, '+wait') === '1',
         ready: parseOrder(tagVal(tags, '+ready')),
+        queue: parseOrder(tagVal(tags, '+queue')),
         block: '',
         timeoutNote: phase === 'play' ? (prev.timeoutNote || '') : '',
         winner: (phase === 'cycle' || phase === 'join') ? (prev.winner || '') : '',
@@ -1506,6 +1508,26 @@
       return /^ia\d*$/i.test(String(nick || '')) ? '' : ' <b>IA</b>';
     }
 
+    function inQueue(game, nick) {
+      var want = String(nick || '').toLowerCase();
+      return ((game && game.queue) || []).some(function (n) {
+        return String(n).toLowerCase() === want;
+      });
+    }
+
+    function waitActions(orbit, game) {
+      var signed = inQueue(game, myNick(orbit));
+      return '<div class="ouno-wait">' +
+        '<div class="ouno-wait__status">' + escHtml(signed
+          ? pick({ fr: 'Tu es inscrit', en: 'You are signed up' })
+          : pick({ fr: 'Tu n’es pas inscrit', en: 'You are not signed up' })) + '</div>' +
+        '<button type="button" class="ouno-btn' + (signed ? ' ghost' : '') + '" data-act="' + (signed ? 'leave' : 'join') + '">' +
+        escHtml(signed
+          ? pick({ fr: 'Se désinscrire', en: 'Leave' })
+          : pick({ fr: 'S’inscrire', en: 'Sign up' })) +
+        '</button></div>';
+    }
+
     function isReady(game, nick) {
       var want = String(nick || '').toLowerCase();
       return ((game && game.ready) || []).some(function (n) {
@@ -1923,12 +1945,7 @@
           (game.block
             ? '<div class="ouno-block" role="status">' + escHtml(game.block) + '</div>'
             : '') +
-          (!inGame
-            ? '<div class="ouno-block" role="status">' + escHtml(pick({
-              fr: 'Manche en cours. Tu pourras t’inscrire pour la suivante dès la fin.',
-              en: 'Round in progress. You can sign up for the next one when it ends.'
-            })) + '</div>'
-            : '') +
+          (!inGame ? waitActions(orbit, game) : '') +
           picker +
         '</div>' +
         '</div>' +
@@ -2058,11 +2075,11 @@
         '.ouno-arena{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}',
         '.ouno-opps{position:absolute;inset:0;z-index:3;pointer-events:none}',
         '.ouno-opp{position:absolute;pointer-events:auto;min-width:7.8rem;max-width:11rem;padding:.4rem .5rem .45rem;border-radius:14px;background:rgba(0,0,0,.28);border:1px solid rgba(255,255,255,.12);text-align:center}',
-        '.ouno-opp--top{top:.4rem;left:50%;transform:translateX(-50%)}',
-        '.ouno-opp--left{left:.4rem;top:46%;transform:translateY(-50%)}',
-        '.ouno-opp--right{right:.4rem;top:46%;transform:translateY(-50%)}',
-        '.ouno-opp--tl{top:.4rem;left:18%}',
-        '.ouno-opp--tr{top:.4rem;right:18%}',
+        '.ouno-opp--top{top:.85rem;left:50%;transform:translateX(-50%)}',
+        '.ouno-opp--left{left:1.05rem;top:46%;transform:translateY(-50%)}',
+        '.ouno-opp--right{right:1.05rem;top:46%;transform:translateY(-50%)}',
+        '.ouno-opp--tl{top:.85rem;left:20%}',
+        '.ouno-opp--tr{top:.85rem;right:20%}',
         '.ouno-opp--turn{border-color:#facc15;box-shadow:0 0 0 1px #facc15}',
         '.ouno-opp--uno{background:rgba(185,28,28,.35)}',
         '.ouno-opp--ai{border-color:#60a5fa}',
@@ -2078,7 +2095,9 @@
         '.ouno-opp__cards .ouno-card:first-child{margin-left:0}',
         '.ouno-felt{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7rem;padding:1rem .8rem;box-sizing:border-box;background:radial-gradient(ellipse at center,rgba(255,255,255,.06),transparent 60%)}',
         '.ouno-arena--1 .ouno-felt{padding-top:7.4rem}',
-        '.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:8.4rem;padding-right:8.4rem}',
+        '.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:9.2rem;padding-right:9.2rem}',
+        '.ouno-wait{display:flex;flex-direction:column;align-items:center;gap:.4rem;margin:.35rem 0 .1rem}',
+        '.ouno-wait__status{font-weight:800;color:#FFD100}',
         '.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-top:7.2rem}',
         '.ouno-piles{display:flex;gap:1.4rem;align-items:flex-end}',
         '.ouno-pile{display:flex;flex-direction:column;align-items:center;gap:.35rem}',
@@ -2165,7 +2184,7 @@
         '@keyframes ouno-drawfly{0%{transform:translate(0,0) rotate(-10deg) scale(1);opacity:1}100%{transform:translate(var(--dx),var(--dy)) rotate(14deg) scale(.72);opacity:.2}}',
         '@keyframes ouno-drawlabel{0%{transform:translate(-50%,-40%) scale(.86);opacity:0}18%{transform:translate(-50%,-50%) scale(1);opacity:1}78%{opacity:1}100%{opacity:0}}',
         '@keyframes ouno-closeup{0%{opacity:0;transform:scale(.55)}16%{opacity:1;transform:scale(1.04)}28%{transform:scale(1)}74%{opacity:1;transform:scale(1)}100%{opacity:0;transform:scale(.94)}}',
-        '@media (max-width:720px){.ouno-handwrap{padding-left:.28rem;padding-right:.28rem}.ouno-hand{--ouno-shift:-16px;overflow-x:hidden;padding-left:.2rem;padding-right:.2rem;min-height:128px}.ouno-hand .ouno-card{--cw:70px;--ch:104px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-arena--2 .ouno-felt,.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:6.5rem;padding-right:6.5rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
+        '@media (max-width:720px){.ouno-handwrap{padding-left:.28rem;padding-right:.28rem}.ouno-hand{--ouno-shift:-16px;overflow-x:hidden;padding-left:.2rem;padding-right:.2rem;min-height:128px}.ouno-hand .ouno-card{--cw:70px;--ch:104px}.ouno-opp{min-width:6.4rem;max-width:8.2rem;padding:.3rem .35rem}.ouno-opp .ouno-card{--cw:32px;--ch:48px}.ouno-opp__count{font-size:1.25rem}.ouno-opp--left{left:.65rem}.ouno-opp--right{right:.65rem}.ouno-arena--2 .ouno-opp--left,.ouno-arena--2 .ouno-opp--right{top:.55rem;transform:none}.ouno-arena--2 .ouno-felt{padding-top:7.6rem;padding-left:.7rem;padding-right:.7rem}.ouno-arena--3 .ouno-felt,.ouno-arena--4 .ouno-felt,.ouno-arena--5 .ouno-felt{padding-left:7.1rem;padding-right:7.1rem}.ouno-arena--1 .ouno-felt{padding-top:6.4rem}.ouno-piles{gap:.7rem}.ouno-card--hero{--cw:72px;--ch:108px}.ouno-head{padding:.35rem .45rem;gap:.32rem}.ouno-head__title,.ouno-head__desk,.ouno-toast{display:none}.ouno-head__btn.ouno-head__more{display:inline-flex}.ouno-head__menu{display:flex}.ouno-head__badge{max-width:7.2rem;overflow:hidden;text-overflow:ellipsis}.ouno-btn--pass{font-size:1rem;padding:.55rem 1rem}.ouno-drawfx__show .ouno-card{--cw:min(46vw,148px)}}',
         '@media (max-width:720px){.ouno-gagne{font-size:clamp(2.4rem,14vw,3.4rem)}.ouno-gagne--other{font-size:clamp(1.45rem,7vw,2rem)}.ouno-again{font-size:1.4rem}.ouno-next{min-height:5.6rem}.ouno-idle--win,.ouno-idle--loss{gap:.55rem;padding:.8rem}.ouno-welcome{height:7.6rem}.ouno-welcome .ouno-card{--cw:58px;--ch:86px;margin-left:-24px}.ouno-idle__ask{font-size:1.35rem}.ouno-btn--start{font-size:.95rem;padding:.62rem 1rem}.ouno-by{font-size:.72rem}.ouno-by__logo img{width:18px;height:20px}}',
         '@media (prefers-reduced-motion:reduce){.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-drawfx__label,.ouno-btn--pass,.ouno-btn--start,.ouno-drawfx__show,.ouno-sparkles i,.ouno-gagne{transition:none;animation:none}.ouno-hand .ouno-card,.ouno-card--play,.ouno-card--draw,.ouno-count--tick .ouno-count__num,.ouno-count--hot,.ouno-drawfx__card,.ouno-drawfx__face,.ouno-btn--pass,.ouno-btn--start,.ouno-gagne{transform:none}.ouno-drawfx__label{transform:translate(-50%,-50%)}.ouno-drawfx--penalty .ouno-drawfx__label{transform:none}.ouno-sparkles i{opacity:.7}}'
       ].join('');

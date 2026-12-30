@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=35"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=36"
 ]
 ```
 
@@ -38,7 +38,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
 | `block` (privé) | refus de jeu affiché sur la table |
 
 Commandes Orbit : `uno`, `rejoindre`, `pret`, `attendre`, `solo`, `play`, `draw`, `pass`, `color`, `sync`.
-Après une manche, les joueurs encore là restent inscrits. Un joueur arrivé pendant la manche s’inscrit pour la suivante dès la fin.
+Après une manche, les joueurs encore là restent inscrits. Un joueur arrivé pendant la manche peut s’inscrire ou se désinscrire pour la suivante. L’écran indique s’il est inscrit.
 Celui qui lance la partie est inscrit tout de suite. Si personne d’autre n’a rejoint à la fin du chrono, le bot ajoute un joueur **IA**. Le bouton **Lancer contre l’IA** n’apparaît qu’une fois la session lancée : il démarre tout de suite, sans attendre la fin du chrono.
 Quand tu dois piocher, la carte de la pioche pulse pour t’inviter à cliquer. Quand un joueur pioche, des cartes volent de la pioche vers sa main. Un +2 ou un +4 s’affiche en gros plan, puis des cartes glissent vers le jeu du joueur. Le bouton **Passer** pulse seulement si aucune carte ne peut être posée.
 La fin de manche affiche **Gagné** et des scintillements jaunes si tu gagnes, ou **pseudo gagne !** puis **Prochaine partie dans** avec le chrono au premier plan si un autre joueur gagne. Le bouton **Se désinscrire** permet de ne pas continuer. Les points, les records et le temps restent visibles. Un refus de jeu s’affiche sur la table. Les relances sans joueur indiquent l’essai en cours, jusqu’à l’arrêt après 3 essais.
