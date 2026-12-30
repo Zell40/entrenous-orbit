@@ -22,7 +22,7 @@ Le chrome reprend le Petit Bac : menu haut, bascule jeu / tchat, plein écran ou
   "showWhenIdle": true
 },
 "plugins": [
-  "/app/plugins/third/orbit-uno/orbit-uno.js?v=44"
+  "/app/plugins/third/orbit-uno/orbit-uno.js?v=45"
 ]
 ```
 
