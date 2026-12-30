@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 42;
+  var UNO_VER = 44;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1599,8 +1599,8 @@
               escHtml(pick({ fr: 'Rejoindre la partie', en: 'Join game' })) +
               '</button>') +
           (canSolo
-            ? '<button type="button" class="ouno-btn' + (inGame ? '' : ' ghost') + '" data-act="solo">' +
-              escHtml(pick({ fr: 'Lancer contre l’IA', en: 'Start vs AI' })) + '</button>'
+            ? '<button type="button" class="ouno-btn ouno-btn--solo' + (inGame ? '' : ' ghost') + '" data-act="solo">' +
+              escHtml(pick({ fr: 'Jouer sans attendre contre IA', en: 'Play the AI without waiting' })) + '</button>'
             : '') +
           (canForceStart(orbit, game)
             ? '<button type="button" class="ouno-btn" data-act="go">' +
@@ -1800,7 +1800,7 @@
           '<li><b>Rejoindre</b> — les autres joueurs pendant l’inscription, y compris pour la manche suivante</li>' +
           '<li><b>Fin du chrono</b> — si personne d’autre n’a rejoint, la partie se lance contre l’IA</li>' +
           '<li><b>Je suis prêt</b> — la manche suivante part dès que tout le monde l’est</li>' +
-          '<li><b>Lancer contre l’IA</b> — une fois la session lancée, si tu es seul, démarre tout de suite sans attendre la fin du chrono</li>' +
+          '<li><b>Jouer sans attendre contre IA</b> — une fois la session lancée, si tu es seul, démarre tout de suite sans attendre la fin du chrono</li>' +
           '<li><b>Lancer maintenant</b> — si tu as lancé la partie et qu’au moins deux joueurs sont inscrits, démarre sans attendre les autres</li>' +
           '<li><b>Jouer</b> — clique une carte de ta main, ou <code>j R5</code></li>' +
           '<li><b>Piocher / Passer</b> — la pioche pulse quand il faut piocher, puis Passer si besoin</li>' +
@@ -2225,6 +2225,8 @@
         '.ouno-btn--pass:hover,.ouno-btn--pass:focus-visible{background:#fff3a3;outline:none}',
         '.ouno-btn--pass-quiet{padding:.32rem .7rem;font-size:.86rem;font-weight:700}',
         '.ouno-btn--start{padding:.7rem 1.25rem;font-size:1.02rem;border-radius:999px;border:3px solid #111;background:#FFD100;box-shadow:0 5px 0 #b45309,0 0 0 4px rgba(255,209,0,.28),0 12px 22px rgba(0,0,0,.28);animation:ouno-start 1.2s ease-in-out infinite}',
+        '.ouno-btn--solo{background:#0072CE;color:#fff;border:2px solid #083b6b;box-shadow:0 3px 0 #052e52}',
+        '.ouno-btn--solo.ghost{background:transparent;color:#fff;border:1px solid rgba(255,255,255,.35);box-shadow:none}',
         '@keyframes ouno-pass{0%,100%{transform:scale(1);box-shadow:0 0 0 4px rgba(255,209,0,.5),0 8px 18px rgba(0,0,0,.35)}50%{transform:scale(1.08);box-shadow:0 0 0 10px rgba(255,209,0,.22),0 10px 22px rgba(0,0,0,.4)}}',
         '@keyframes ouno-start{0%,100%{transform:translateY(0) scale(1);box-shadow:0 5px 0 #b45309,0 0 0 4px rgba(255,209,0,.28),0 12px 22px rgba(0,0,0,.28)}50%{transform:translateY(-3px) scale(1.05);box-shadow:0 8px 0 #b45309,0 0 0 10px rgba(255,209,0,.16),0 16px 26px rgba(0,0,0,.32)}}',
         '.ouno-row{display:flex;gap:.45rem;flex-wrap:wrap;justify-content:center}',
