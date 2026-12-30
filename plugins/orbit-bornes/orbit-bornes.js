@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 3;
+  var BORNES_VER = 4;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -977,18 +977,107 @@
           : '');
     }
 
+    function svgWrap(inner) {
+      return '<svg viewBox="0 0 64 64" aria-hidden="true">' + inner + '</svg>';
+    }
+
+    function cardArt(id) {
+      if (DISTANCES[id]) {
+        return svgWrap(
+          '<rect x="16" y="6" width="32" height="40" rx="4" fill="#1d4ed8"/>' +
+          '<rect x="30" y="46" width="4" height="12" fill="#64748b"/>' +
+          '<text x="32" y="32" text-anchor="middle" fill="#fff" font-size="16" font-weight="800">' + escHtml(id) + '</text>'
+        );
+      }
+      if (id === 'GreenLight' || id === 'RedLight') {
+        var red = id === 'RedLight' ? '#ef4444' : '#3f1d1d';
+        var green = id === 'GreenLight' ? '#22c55e' : '#14532d';
+        return svgWrap(
+          '<rect x="22" y="4" width="20" height="48" rx="7" fill="#111827"/>' +
+          '<circle cx="32" cy="16" r="6" fill="' + red + '"/>' +
+          '<circle cx="32" cy="28" r="6" fill="#a16207"/>' +
+          '<circle cx="32" cy="40" r="6" fill="' + green + '"/>' +
+          '<rect x="29" y="52" width="6" height="8" fill="#334155"/>'
+        );
+      }
+      if (id === 'MaxSpeed' || id === 'EndMaxSpeed') {
+        var slash = id === 'EndMaxSpeed'
+          ? '<path d="M14 50 L50 14" stroke="#111" stroke-width="4"/>'
+          : '';
+        return svgWrap(
+          '<circle cx="32" cy="32" r="22" fill="#fff" stroke="#dc2626" stroke-width="5"/>' +
+          '<text x="32" y="38" text-anchor="middle" fill="#111" font-size="18" font-weight="800">50</text>' +
+          slash
+        );
+      }
+      if (id === 'Accident' || id === 'Repairing') {
+        if (id === 'Repairing') {
+          return svgWrap(
+            '<path d="M18 42 L40 20" stroke="#166534" stroke-width="6" stroke-linecap="round"/>' +
+            '<circle cx="42" cy="18" r="8" fill="none" stroke="#166534" stroke-width="5"/>' +
+            '<rect x="14" y="40" width="12" height="8" rx="2" fill="#166534"/>'
+          );
+        }
+        return svgWrap(
+          '<path d="M10 40 L22 28 H42 L54 40 V48 H10 Z" fill="#b91c1c"/>' +
+          '<circle cx="20" cy="48" r="5" fill="#111"/>' +
+          '<circle cx="44" cy="48" r="5" fill="#111"/>' +
+          '<path d="M28 18 L36 28 L24 28 Z" fill="#f59e0b"/>'
+        );
+      }
+      if (id === 'Flat' || id === 'SpareWheel' || id === 'Puncture-Proof') {
+        var rim = id === 'Puncture-Proof' ? '#ca8a04' : '#111827';
+        var flat = id === 'Flat'
+          ? '<ellipse cx="32" cy="40" rx="20" ry="10" fill="#111827"/><path d="M18 36 Q32 28 46 36" fill="none" stroke="#6b7280" stroke-width="3"/>'
+          : '<circle cx="32" cy="34" r="18" fill="' + rim + '"/><circle cx="32" cy="34" r="8" fill="#e5e7eb"/><circle cx="32" cy="34" r="3" fill="#111"/>';
+        return svgWrap(flat);
+      }
+      if (id === 'OutGas' || id === 'Gas' || id === 'Tank') {
+        var fill = id === 'OutGas' ? '#fecaca' : (id === 'Tank' ? '#fde68a' : '#86efac');
+        var body = id === 'Tank'
+          ? '<rect x="12" y="22" width="40" height="24" rx="8" fill="' + fill + '" stroke="#854d0e" stroke-width="3"/>'
+          : '<rect x="18" y="16" width="24" height="34" rx="4" fill="' + fill + '" stroke="#166534" stroke-width="3"/><rect x="42" y="24" width="8" height="6" fill="#166534"/>';
+        return svgWrap(body + (id === 'OutGas' ? '<path d="M22 22 L38 44" stroke="#b91c1c" stroke-width="4"/>' : ''));
+      }
+      if (id === 'Priority') {
+        return svgWrap(
+          '<path d="M8 38 L18 26 H40 L52 38 V46 H8 Z" fill="#1d4ed8"/>' +
+          '<rect x="28" y="18" width="8" height="8" fill="#ef4444"/>' +
+          '<circle cx="18" cy="46" r="4" fill="#111"/>' +
+          '<circle cx="44" cy="46" r="4" fill="#111"/>'
+        );
+      }
+      if (id === 'AceDriver') {
+        return svgWrap(
+          '<circle cx="32" cy="32" r="20" fill="none" stroke="#854d0e" stroke-width="5"/>' +
+          '<circle cx="32" cy="32" r="6" fill="#854d0e"/>' +
+          '<path d="M32 12 V26 M32 38 V52 M12 32 H26 M38 32 H52" stroke="#854d0e" stroke-width="4"/>'
+        );
+      }
+      return svgWrap('<circle cx="32" cy="32" r="16" fill="#94a3b8"/>');
+    }
+
+    function bannerLabel(id, info) {
+      if (info.kind === 'km') return pick({ fr: 'Étape', en: 'Miles' });
+      if (info.kind === 'go') return pick({ fr: 'Parade', en: 'Remedy' });
+      if (info.kind === 'stop') return pick({ fr: 'Attaque', en: 'Hazard' });
+      if (info.kind === 'botte') return pick({ fr: 'Botte', en: 'Safety' });
+      return '';
+    }
+
     function cardHtml(id, opts) {
       opts = opts || {};
       if (opts.back) {
-        return '<div class="obn-card obn-card--back" aria-hidden="true"><b>1000</b><span>Bornes</span></div>';
+        return '<div class="obn-card obn-card--back' + (opts.hero ? ' obn-card--hero' : '') +
+          '" aria-hidden="true"><span class="obn-card__back"><b>1000</b><span>BORNES</span></span></div>';
       }
       var info = cardInfo(id);
-      var cls = 'obn-card obn-card--' + info.kind;
+      var cls = 'obn-card obn-card--' + info.kind + (opts.hero ? ' obn-card--hero' : '');
       if (opts.playable) cls += ' obn-card--play';
       if (opts.dim) cls += ' obn-card--dim';
       if (opts.selected) cls += ' obn-card--on';
-      var inner = '<span class="obn-card__kind">' + escHtml(kindLabel(info.kind)) + '</span>' +
-        '<b>' + escHtml(info.short) + '</b>' +
+      var inner = '<span class="obn-card__banner">' + escHtml(bannerLabel(id, info)) + '</span>' +
+        '<span class="obn-card__art">' + cardArt(id) + '</span>' +
         '<span class="obn-card__name">' + escHtml(info.name) + '</span>';
       if (opts.act) {
         return '<button type="button" class="' + cls + '" data-act="' + opts.act + '" data-card="' +
@@ -1005,6 +1094,22 @@
       return '';
     }
 
+    function seatSlots(n) {
+      if (n <= 1) return ['top'];
+      if (n === 2) return ['left', 'right'];
+      if (n === 3) return ['left', 'top', 'right'];
+      if (n === 4) return ['left', 'tl', 'tr', 'right'];
+      return ['left', 'tl', 'top', 'tr', 'right'];
+    }
+
+    function othersFromMe(game, me) {
+      var rows = (game && game.players) || [];
+      var meKey = String(me || '').toLowerCase();
+      var mine = rows.some(function (p) { return String(p.nick || '').toLowerCase() === meKey; });
+      if (!mine) return rows.slice();
+      return rows.filter(function (p) { return String(p.nick || '').toLowerCase() !== meKey; });
+    }
+
     function meterHtml(km) {
       var n = Math.max(0, Math.min(1000, Number(km) || 0));
       return '<div class="obn-meter" title="' + n + ' / 1000 km">' +
@@ -1017,6 +1122,7 @@
         return '<span class="obn-botte">' + escHtml(cardInfo(b).short) + '</span>';
       }).join('');
       return '<article class="obn-seat' + (opts.turn ? ' obn-seat--turn' : '') + (opts.me ? ' obn-seat--me' : '') +
+        (opts.seat ? ' obn-seat--' + opts.seat : '') +
         (opts.target ? ' obn-seat--pick' : '') + '"' +
         (opts.target ? ' data-act="target" data-nick="' + escHtml(player.nick) + '"' : '') + '>' +
         '<header><strong>' + escHtml(player.nick) +
@@ -1203,13 +1309,14 @@
           '</div></div>';
       }
 
-      var seats = (game.players || []).map(function (p) {
-        var isMe = String(p.nick).toLowerCase() === me.toLowerCase();
+      var others = othersFromMe(game, me);
+      var seats = seatSlots(others.length);
+      var oppHtml = others.map(function (p, i) {
         return playerCardHtml(p, {
-          me: isMe,
+          seat: seats[i] || 'top',
           ai: isAiNick(game, p.nick),
           turn: String(game.turn || '').toLowerCase() === String(p.nick).toLowerCase(),
-          target: pickTarget && !isMe && myTurn
+          target: pickTarget && myTurn
         });
       }).join('');
 
@@ -1223,11 +1330,12 @@
         });
       }).join('');
 
-      var last = game.last
-        ? '<div class="obn-last">' + cardHtml(game.last) +
-          '<p>' + escHtml(playToast(game.lastAct || 'play', game.lastNick, game.last, game.target)) + '</p></div>'
-        : '<div class="obn-last obn-last--empty">' + escHtml(pick({ fr: 'Pioche · ', en: 'Deck · ' })) +
-          (game.deck || 0) + '</div>';
+      var discard = game.last
+        ? cardHtml(game.last, { hero: true })
+        : '<div class="obn-card obn-card--hero obn-card--empty" aria-hidden="true"></div>';
+      var lastNote = game.last
+        ? '<p class="obn-lastnote">' + escHtml(playToast(game.lastAct || 'play', game.lastNick, game.last, game.target)) + '</p>'
+        : '';
 
       var actions = '';
       if (myTurn && selectedCard) {
@@ -1251,14 +1359,37 @@
         })) + '</p>';
       }
 
+      var meHtml = '';
+      if (mine && mePlayer) {
+        meHtml = '<div class="obn-me">' + playerCardHtml(mePlayer, {
+          me: true,
+          turn: myTurn
+        }) + '</div>';
+      }
+
       return '<div class="obn-table">' +
-        '<div class="obn-board">' + seats + '</div>' +
-        '<div class="obn-felt">' + last +
-          (left ? '<div class="obn-clockline">' + escHtml(pick({ fr: 'Temps pour jouer', en: 'Time to play' })) +
-            ' · ' + left + 's</div>' : '') +
-          (game.block ? '<div class="obn-block" role="status">' + escHtml(game.block) + '</div>' : '') +
-          actions +
+        '<div class="obn-arena obn-arena--' + Math.max(1, others.length) + '">' +
+          '<div class="obn-opps">' + (oppHtml || '') + '</div>' +
+          '<div class="obn-felt">' +
+            '<div class="obn-piles">' +
+              '<div class="obn-pile">' +
+                '<div class="obn-pile__label">' + escHtml(pick({ fr: 'Pioche', en: 'Draw' })) +
+                  ' · ' + (game.deck || 0) + '</div>' +
+                cardHtml('', { back: true, hero: true }) +
+              '</div>' +
+              '<div class="obn-pile">' +
+                '<div class="obn-pile__label">' + escHtml(pick({ fr: 'Défausse', en: 'Discard' })) + '</div>' +
+                discard +
+              '</div>' +
+            '</div>' +
+            lastNote +
+            (left ? '<div class="obn-clockline">' + escHtml(pick({ fr: 'Temps pour jouer', en: 'Time to play' })) +
+              ' · ' + left + 's</div>' : '') +
+            (game.block ? '<div class="obn-block" role="status">' + escHtml(game.block) + '</div>' : '') +
+            actions +
+          '</div>' +
         '</div>' +
+        meHtml +
         '<div class="obn-handwrap">' +
           '<div class="obn-hand__label">' + escHtml(mine
             ? pick({ fr: 'Ta main', en: 'Your hand' })
@@ -1370,8 +1501,8 @@
         '.obn-chip--ai{background:rgba(251,191,36,.22)}',
         '.obn-welcome{display:flex;align-items:flex-end;justify-content:center;height:9.6rem;margin:.1rem 0}',
         '.obn-welcome .obn-card{--cw:78px;--ch:112px;margin-left:-16px;box-shadow:0 12px 22px rgba(0,0,0,.38)}',
-        '.obn-welcome .obn-card__kind,.obn-welcome .obn-card__name,.obn-prep .obn-card__kind,.obn-prep .obn-card__name{display:none}',
-        '.obn-welcome .obn-card b,.obn-prep .obn-card b{font-size:.78rem}',
+        '.obn-welcome .obn-card__banner,.obn-welcome .obn-card__name,.obn-prep .obn-card__banner,.obn-prep .obn-card__name{display:none}',
+        '.obn-welcome .obn-card__back b,.obn-prep .obn-card__back b{font-size:.72rem}',
         '.obn-welcome .obn-card:first-child{margin-left:0}',
         '.obn-welcome .obn-card:nth-child(1){transform:rotate(-18deg) translateY(10px)}',
         '.obn-welcome .obn-card:nth-child(2){transform:rotate(-8deg) translateY(3px)}',
@@ -1390,50 +1521,69 @@
         '.obn-prep__fan .obn-card:nth-child(4){--r:8deg;--y:2px;animation-delay:.54s}',
         '.obn-prep__fan .obn-card:nth-child(5){--r:16deg;--y:8px;animation-delay:.72s}',
         '@keyframes obn-deal{0%{opacity:0;transform:translate(-78px,16px) rotate(-26deg) scale(.82)}16%{opacity:1}38%,72%{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}100%{opacity:.15;transform:translate(10px,-8px) rotate(10deg) scale(.9)}}',
-        '.obn-card--back{background:linear-gradient(145deg,#0e7490,#082f49);border-color:#fbbf24;color:#fde68a}',
-        '.obn-card--back b{font-size:.95rem}',
-        '.obn-card--back span{font-size:.62rem;font-weight:800}',
-        '.obn-table{flex:1;display:flex;flex-direction:column;min-height:0;gap:.55rem;padding:.6rem}',
-        '.obn-board{display:grid;grid-template-columns:repeat(auto-fit,minmax(11.5rem,1fr));gap:.5rem}',
-        '.obn-seat{background:#163554;border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:.55rem .65rem}',
+        '.obn-table{flex:1;display:flex;flex-direction:column;min-height:0;gap:.2rem;padding:.35rem .45rem .45rem}',
+        '.obn-arena{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}',
+        '.obn-opps{position:absolute;inset:0;z-index:3;pointer-events:none}',
+        '.obn-seat{background:rgba(8,32,51,.88);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:.4rem .5rem;pointer-events:auto}',
+        '.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{position:absolute;min-width:8.4rem;max-width:12.5rem}',
+        '.obn-seat--top{top:.45rem;left:50%;transform:translateX(-50%)}',
+        '.obn-seat--left{left:.45rem;top:46%;transform:translateY(-50%)}',
+        '.obn-seat--right{right:.45rem;top:46%;transform:translateY(-50%)}',
+        '.obn-seat--tl{top:.45rem;left:18%}',
+        '.obn-seat--tr{top:.45rem;right:18%}',
         '.obn-seat--turn{outline:2px solid #fbbf24}',
-        '.obn-seat--me{background:#1b4668}',
+        '.obn-seat--me{background:#1b4668;width:min(22rem,100%)}',
         '.obn-seat--pick{cursor:pointer;outline:2px dashed #fbbf24}',
         '.obn-seat header{display:flex;gap:.4rem;align-items:baseline;justify-content:space-between}',
         '.obn-seat em{font-style:normal;color:#fbbf24;font-weight:800;font-size:.72rem}',
-        '.obn-seat p{margin:.25rem 0 0;opacity:.9}',
-        '.obn-meter{position:relative;height:1.15rem;margin-top:.35rem;border-radius:999px;background:#082033;overflow:hidden}',
+        '.obn-seat p{margin:.2rem 0 0;opacity:.9}',
+        '.obn-meter{position:relative;height:1.05rem;margin-top:.28rem;border-radius:999px;background:#082033;overflow:hidden}',
         '.obn-meter span{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#fbbf24)}',
-        '.obn-meter b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.72rem}',
-        '.obn-bottes{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.3rem}',
-        '.obn-botte{font-size:.68rem;font-weight:800;padding:.1rem .4rem;border-radius:999px;background:#854d0e;color:#fde68a}',
-        '.obn-felt{display:flex;flex-direction:column;align-items:center;gap:.45rem}',
-        '.obn-last{display:flex;align-items:center;gap:.7rem}',
-        '.obn-last p,.obn-hint,.obn-clockline{margin:0;font-weight:700}',
+        '.obn-meter b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.7rem}',
+        '.obn-bottes{display:flex;flex-wrap:wrap;gap:.25rem;margin-top:.25rem}',
+        '.obn-botte{font-size:.66rem;font-weight:800;padding:.08rem .38rem;border-radius:999px;background:#854d0e;color:#fde68a}',
+        '.obn-felt{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;padding:.6rem;box-sizing:border-box}',
+        '.obn-arena--1 .obn-felt{padding-top:6.6rem}',
+        '.obn-arena--2 .obn-felt,.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-left:9rem;padding-right:9rem}',
+        '.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-top:6.4rem}',
+        '.obn-piles{display:flex;gap:1.1rem;align-items:flex-end;justify-content:center}',
+        '.obn-pile{display:flex;flex-direction:column;align-items:center;gap:.28rem}',
+        '.obn-pile__label,.obn-lastnote,.obn-hint,.obn-clockline{margin:0;font-weight:700;text-align:center}',
+        '.obn-pile__label{font-size:.72rem;letter-spacing:.04em;opacity:.88}',
         '.obn-block{padding:.4rem .7rem;border-radius:10px;background:#7f1d1d;font-weight:800}',
-        '.obn-handwrap{margin-top:auto}',
-        '.obn-hand__label{font-size:.72rem;font-weight:800;opacity:.85;margin:0 0 .25rem .2rem}',
-        '.obn-hand{display:flex;align-items:flex-end;overflow-x:auto;padding:.45rem .2rem .2rem;min-height:118px}',
-        '.obn-hand .obn-card{margin-left:var(--obn-shift, .35rem)}',
+        '.obn-me{flex:0 0 auto;display:flex;justify-content:center;padding:.15rem .4rem 0}',
+        '.obn-handwrap{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;padding:.1rem .35rem .35rem}',
+        '.obn-hand__label{font-size:.72rem;font-weight:800;opacity:.85;margin:0 0 .2rem;text-align:center}',
+        '.obn-hand{display:flex;align-items:flex-end;justify-content:center;overflow-x:auto;width:100%;padding:.45rem .2rem .15rem;min-height:132px;box-sizing:border-box}',
+        '.obn-hand .obn-card{margin-left:var(--obn-shift,.28rem)}',
         '.obn-hand .obn-card:first-child{margin-left:0}',
-        '.obn-card{--cw:78px;--ch:108px;width:var(--cw);height:var(--ch);border-radius:12px;border:2px solid rgba(255,255,255,.85);display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:.15rem;padding:.3rem;box-sizing:border-box;color:#fff;font:inherit;cursor:default;flex:0 0 auto}',
+        '.obn-card{--cw:78px;--ch:112px;width:var(--cw);height:var(--ch);border-radius:10px;border:2px solid #d6c7a1;background:#f7f1e1;color:#1f2937;display:inline-flex;flex-direction:column;align-items:stretch;justify-content:space-between;padding:.18rem .18rem .22rem;box-sizing:border-box;font:inherit;cursor:default;flex:0 0 auto;box-shadow:0 6px 12px rgba(0,0,0,.28);overflow:hidden}',
         'button.obn-card{cursor:pointer}',
-        '.obn-panel--large .obn-card{--cw:92px;--ch:126px}',
-        '.obn-card b{font-size:1.05rem;line-height:1.05;text-align:center}',
-        '.obn-card__kind,.obn-card__name{font-size:.62rem;font-weight:800;opacity:.9;text-align:center}',
-        '.obn-card--km{background:#1d4ed8}',
-        '.obn-card--go{background:#15803d}',
-        '.obn-card--stop{background:#b91c1c}',
-        '.obn-card--botte{background:#a16207}',
+        '.obn-panel--large .obn-card{--cw:92px;--ch:130px}',
+        '.obn-card--hero{--cw:86px;--ch:122px}',
+        '.obn-panel--large .obn-card--hero{--cw:100px;--ch:142px}',
+        '.obn-card__banner{display:block;font-size:.52rem;font-weight:900;letter-spacing:.06em;text-align:center;text-transform:uppercase;border-radius:6px;padding:.08rem .1rem;color:#fff}',
+        '.obn-card--km .obn-card__banner{background:#1d4ed8}',
+        '.obn-card--go .obn-card__banner{background:#15803d}',
+        '.obn-card--stop .obn-card__banner{background:#b91c1c}',
+        '.obn-card--botte .obn-card__banner{background:#a16207}',
+        '.obn-card__art{flex:1 1 auto;display:flex;align-items:center;justify-content:center;min-height:0}',
+        '.obn-card__art svg{width:78%;height:78%;display:block}',
+        '.obn-card__name{font-size:.58rem;font-weight:800;text-align:center;line-height:1.05;color:#1f2937}',
+        '.obn-card--back{background:#5b21b6;border-color:#f5e6b8;color:#fde68a;align-items:center;justify-content:center}',
+        '.obn-card__back{display:flex;flex-direction:column;align-items:center;justify-content:center;width:78%;height:78%;border:2px solid #f5e6b8;border-radius:8px;background:radial-gradient(circle at center,#6d28d9,#4c1d95)}',
+        '.obn-card__back b{font-size:1.05rem;line-height:1}',
+        '.obn-card__back span{font-size:.58rem;font-weight:800;letter-spacing:.08em}',
+        '.obn-card--empty{background:rgba(255,255,255,.06);border-style:dashed;border-color:rgba(255,255,255,.28);box-shadow:none}',
         '.obn-card--play{outline:3px solid #fbbf24}',
         '.obn-card--on{transform:translateY(-8px);box-shadow:0 10px 16px rgba(0,0,0,.35)}',
-        '.obn-card--dim{opacity:.5}',
+        '.obn-card--dim{opacity:.55}',
         '.obn-modal{position:absolute;inset:0;background:rgba(2,8,16,.62);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.obn-modal__box{width:min(34rem,100%);background:#102033;border-radius:14px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
         '.obn-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
         '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
         '.obn-set__opts{display:flex;gap:.35rem}',
-        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}}',
+        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.6rem;max-width:8.4rem;padding:.28rem .34rem}.obn-arena--1 .obn-felt{padding-top:5.6rem}.obn-arena--2 .obn-felt{padding-top:5.8rem;padding-left:.5rem;padding-right:.5rem}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:100%}}',
         '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
     }
