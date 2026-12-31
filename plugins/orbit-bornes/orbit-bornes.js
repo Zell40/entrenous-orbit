@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 13;
+  var BORNES_VER = 14;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -92,6 +92,7 @@
     var moveFx = null;
     var heldDraw = '';
     var heldHit = null;
+    var heldPlace = null;
 
     function clearChoice() {
       selectedCard = '';
@@ -652,13 +653,19 @@
       store.hands[normChan(channel)] = next;
       var drawn = addedCard(prev, next);
       if (drawn) {
-        heldDraw = drawn;
-        moveFx = {
-          kind: 'draw',
-          card: drawn,
-          started: Date.now()
-        };
+        if (!(moveFx && moveFx.kind === 'draw' && moveFx.card === drawn)) {
+          heldDraw = drawn;
+          moveFx = {
+            kind: 'draw',
+            card: drawn,
+            started: Date.now()
+          };
+        } else {
+          heldDraw = drawn;
+        }
       } else if (!next.length) {
+        heldDraw = '';
+      } else if (heldDraw && next.indexOf(heldDraw) === -1) {
         heldDraw = '';
       }
       emit();
@@ -783,14 +790,71 @@
       };
     }
 
+    function notePlacement(prev, tags, ev) {
+      if (ev === 'state_sync' || !prev) return;
+      var mode = tagVal(tags, '+mode') || prev.mode || '';
+      if (mode !== 'play' && prev.phase !== 'play') return;
+      var act = tagVal(tags, '+lastact');
+      var card = tagVal(tags, '+last');
+      var nick = tagVal(tags, '+lastnick');
+      var target = tagVal(tags, '+target');
+      if ((act !== 'play' && act !== 'throw') || !card || !nick) return;
+      if (prev.lastAct === act && prev.last === card &&
+          String(prev.lastNick || '').toLowerCase() === String(nick).toLowerCase() &&
+          String(prev.target || '') === String(target || '')) {
+        return;
+      }
+      heldPlace = {
+        act: act,
+        card: card,
+        nick: nick,
+        target: target,
+        discard: prev.discard || '',
+        players: (prev.players || []).map(function (p) {
+          return Object.assign({}, p, {
+            bottes: (p.bottes || []).slice(),
+            miles: (p.miles || []).slice()
+          });
+        })
+      };
+      if (moveFx && moveFx.kind === 'hit' && moveFx.card === card) return;
+      moveFx = {
+        kind: act === 'throw' ? 'throw' : 'play',
+        card: card,
+        nick: nick,
+        act: act,
+        target: target,
+        started: Date.now()
+      };
+    }
+
     function shownGame(game) {
-      if (!heldHit || !game) return game;
+      if (!game) return game;
+      var next = game;
+      if (heldPlace) {
+        var players = (game.players || []).map(function (p) {
+          var key = String(p.nick || '').toLowerCase();
+          var actor = String(heldPlace.nick || '').toLowerCase();
+          var victim = String(heldPlace.target || '').toLowerCase();
+          if (key !== actor && key !== victim) return p;
+          var before = null;
+          for (var i = 0; i < heldPlace.players.length; i++) {
+            if (String(heldPlace.players[i].nick || '').toLowerCase() === key) before = heldPlace.players[i];
+          }
+          return before ? Object.assign({}, before) : p;
+        });
+        next = Object.assign({}, game, {
+          players: players,
+          discard: heldPlace.act === 'throw' ? heldPlace.discard : game.discard
+        });
+      }
+      if (!heldHit) return next;
       var me = String(myNick(pluginOrbit) || '').toLowerCase();
-      var players = (game.players || []).map(function (p) {
+      var masked = (next.players || []).map(function (p) {
         if (String(p.nick || '').toLowerCase() !== me) return p;
         return Object.assign({}, p, { status: heldHit.status, limited: heldHit.limited });
       });
-      return Object.assign({}, game, { players: players });
+      return Object.assign({}, next, { players: masked });
     }
 
     function applyTable(channel, tags, ev) {
@@ -802,6 +866,7 @@
       var nicks = players.map(function (p) { return p.nick; });
       if (!nicks.length) nicks = splitList(tagVal(tags, '+nicks'));
       noteIncomingAttack(prev, players, ev);
+      notePlacement(prev, tags, ev);
       patchChannel(channel, {
         lastEvent: ev,
         mode: mode,
@@ -1000,9 +1065,9 @@
                 started: Date.now()
               };
             }
-          } else {
+          } else if (!(moveFx && moveFx.card === played && (moveFx.kind === 'play' || moveFx.kind === 'throw'))) {
             moveFx = {
-              kind: 'play',
+              kind: ev === 'throw' ? 'throw' : 'play',
               card: played,
               nick: actor,
               act: ev,
@@ -1032,6 +1097,7 @@
           clearChoice();
           heldDraw = '';
           heldHit = null;
+          heldPlace = null;
           moveFx = null;
           setHand(channel, []);
           setChannelState(channel, Object.assign(defaultState(), {
@@ -1087,6 +1153,21 @@
       clearPendingCmd(chan);
       if (ev === 'hand') {
         setHand(chan, splitList(tagVal(tags, '+cards')));
+        return;
+      }
+      if (ev === 'draw') {
+        var drawnCard = tagVal(tags, '+card');
+        if (drawnCard) {
+          heldDraw = drawnCard;
+          if (!(moveFx && moveFx.kind === 'draw' && moveFx.card === drawnCard)) {
+            moveFx = {
+              kind: 'draw',
+              card: drawnCard,
+              started: Date.now()
+            };
+          }
+          emit();
+        }
         return;
       }
       if (ev === 'block') {
@@ -2142,9 +2223,10 @@
     function finishMoveFx() {
       var layer = document.querySelector('#obn-dom-panel .obn-fly');
       if (layer) layer.remove();
-      var released = !!heldDraw || !!heldHit;
+      var released = !!heldDraw || !!heldHit || !!heldPlace;
       heldDraw = '';
       heldHit = null;
+      heldPlace = null;
       moveFx = null;
       if (released) emit();
     }
@@ -2152,7 +2234,7 @@
     function paintMoveFx(root) {
       if (!root || !moveFx || !moveFx.card) return;
       var elapsed = Date.now() - Number(moveFx.started || 0);
-      var closeup = moveFx.kind === 'draw' || moveFx.kind === 'hit';
+      var closeup = moveFx.kind === 'draw' || moveFx.kind === 'hit' || moveFx.kind === 'play' || moveFx.kind === 'throw';
       var holdMs = closeup ? 1200 : 0;
       var slideMs = 850;
       var total = holdMs + slideMs;
@@ -2174,7 +2256,11 @@
         label.className = 'obn-fly__label';
         label.textContent = moveFx.kind === 'draw'
           ? pick({ fr: 'Tu pioches', en: 'You draw' })
-          : pick({ fr: 'Attaque reçue', en: 'Attack received' });
+          : (moveFx.kind === 'hit'
+            ? pick({ fr: 'Attaque reçue', en: 'Attack received' })
+            : (moveFx.kind === 'throw'
+              ? pick({ fr: 'Carte jetée', en: 'Card discarded' })
+              : pick({ fr: 'Carte jouée', en: 'Card played' })));
         show.appendChild(label);
         layer.appendChild(show);
         root.appendChild(layer);
@@ -2191,19 +2277,13 @@
       }
       var fromEl = null;
       var toEl = null;
-      if (closeup) {
-        fromEl = root;
-        toEl = moveFx.kind === 'draw'
-          ? root.querySelector('.obn-hand')
-          : seatByNick(root, myNick(pluginOrbit));
-      } else {
-        fromEl = String(moveFx.nick || '').toLowerCase() === String(myNick(pluginOrbit) || '').toLowerCase()
-          ? root.querySelector('.obn-hand')
-          : seatByNick(root, moveFx.nick);
-        if (moveFx.act === 'throw') toEl = root.querySelector('.obn-pile--discard .obn-card');
-        else if (moveFx.target) toEl = seatByNick(root, moveFx.target);
-        else toEl = seatByNick(root, moveFx.nick);
-      }
+      fromEl = root;
+      if (moveFx.kind === 'draw') toEl = root.querySelector('.obn-hand');
+      else if (moveFx.kind === 'hit') toEl = seatByNick(root, myNick(pluginOrbit));
+      else if (moveFx.kind === 'throw' || moveFx.act === 'throw') {
+        toEl = root.querySelector('.obn-pile--discard .obn-card') || root.querySelector('.obn-pile--discard');
+      } else if (moveFx.target) toEl = seatByNick(root, moveFx.target);
+      else toEl = seatByNick(root, moveFx.nick);
       if (!fromEl || !toEl) {
         finishMoveFx();
         return;
