@@ -9,7 +9,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 ## Prérequis
 
 - Orbit avec `on('raw')` et **message-tags**
-- Plugin Limnoria **MilleBornes** ≥ 1.4 chargé (`#1000Bornes.chat`)
+- Plugin Limnoria **MilleBornes** ≥ 1.4.1 chargé (`#1000Bornes.chat`)
 
 ## Installation
 
@@ -23,7 +23,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
   "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=8"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=10"
 ]
 ```
 

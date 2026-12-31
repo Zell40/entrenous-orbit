@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 8;
+  var BORNES_VER = 10;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -22,6 +22,13 @@
     Accident: 1,
     Flat: 1,
     OutGas: 1
+  };
+  var HAZARD_BOTTE = {
+    RedLight: 'Priority',
+    MaxSpeed: 'Priority',
+    Accident: 'AceDriver',
+    Flat: 'Puncture-Proof',
+    OutGas: 'Tank'
   };
   var DISTANCES = { '25': 1, '50': 1, '75': 1, '100': 1, '200': 1 };
   var TO_GREEN = { RedLight: 1, Repairing: 1, SpareWheel: 1, Gas: 1 };
@@ -81,12 +88,14 @@
     var selectedCard = '';
     var pickTarget = false;
     var throwMode = false;
+    var urgeThrow = false;
     var moveFx = null;
 
     function clearChoice() {
       selectedCard = '';
       pickTarget = false;
       throwMode = false;
+      urgeThrow = false;
     }
 
     function subscribe(fn) {
@@ -235,8 +244,14 @@
       return n === 'botserv' || n === 'chanserv' || n === 'nickserv' || n === 'global';
     }
 
+    function stripIrc(s) {
+      return String(s || '')
+        .replace(/\x03\d{0,2}(?:,\d{1,2})?/g, '')
+        .replace(/[\x02\x0f\x16\x1d\x1e\x1f]/g, '');
+    }
+
     function escHtml(s) {
-      return String(s || '').replace(/[&<>"']/g, function (c) {
+      return stripIrc(s).replace(/[&<>"']/g, function (c) {
         return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
       });
     }
@@ -679,10 +694,22 @@
       if (card === 'Repairing') return player.status === 'Accident';
       if (card === 'SpareWheel') return player.status === 'Flat';
       if (card === 'Gas') return player.status === 'OutGas';
-      if (HAZARDS[card] || card === 'Priority' || card === 'AceDriver' || card === 'Puncture-Proof' || card === 'Tank') {
+      if (HAZARDS[card]) return hazardTargets(card, game, player.nick).length > 0;
+      if (card === 'Priority' || card === 'AceDriver' || card === 'Puncture-Proof' || card === 'Tank') {
         return true;
       }
       return false;
+    }
+
+    function hazardTargets(card, game, me) {
+      var botte = HAZARD_BOTTE[card];
+      var meKey = String(me || '').toLowerCase();
+      return ((game && game.players) || []).filter(function (other) {
+        if (String(other.nick || '').toLowerCase() === meKey) return false;
+        if (botte && (other.bottes || []).indexOf(botte) !== -1) return false;
+        if (card === 'MaxSpeed') return !other.limited;
+        return other.status === 'GreenLight';
+      });
     }
 
     function applyTable(channel, tags, ev) {
@@ -948,7 +975,8 @@
         return;
       }
       if (ev === 'block') {
-        var text = tagVal(tags, '+text');
+        var text = stripIrc(tagVal(tags, '+text'));
+        urgeThrow = true;
         patchChannel(chan, { block: text, toast: text });
       }
     }
@@ -1557,11 +1585,17 @@
           '<div class="obn-row"><button type="button" class="obn-btn ghost" data-act="throw">' +
           escHtml(pick({ fr: 'Jeter', en: 'Discard' })) + '</button></div>';
       } else if (canAct) {
-        actions = '<p class="obn-hint">' + escHtml(pick({
-          fr: 'À toi. Clique une carte pour la jouer.',
-          en: 'Your turn. Click a card to play it.'
-        })) + '</p>' +
-          '<div class="obn-row"><button type="button" class="obn-btn ghost" data-act="throw">' +
+        actions = '<p class="obn-hint">' + escHtml(urgeThrow
+          ? pick({
+            fr: 'Cette carte ne peut pas partir. Clique Jeter pour la défausser.',
+            en: 'This card cannot be played. Click Discard to throw it.'
+          })
+          : pick({
+            fr: 'À toi. Clique une carte pour la jouer.',
+            en: 'Your turn. Click a card to play it.'
+          })) + '</p>' +
+          '<div class="obn-row"><button type="button" class="obn-btn' +
+          (urgeThrow ? ' obn-btn--urge' : ' ghost') + '" data-act="throw">' +
           escHtml(pick({ fr: 'Jeter', en: 'Discard' })) + '</button></div>';
       }
 
@@ -1595,14 +1629,15 @@
             actions +
           '</div>' +
         '</div>' +
-        meHtml +
         '<div class="obn-handwrap">' +
           '<div class="obn-hand__label">' + escHtml(mine
             ? pick({ fr: 'Ta main', en: 'Your hand' })
             : pick({ fr: 'Tu n’es pas dans cette partie', en: 'You are not in this game' })) +
             (hand.length ? ' · ' + hand.length : '') + '</div>' +
           '<div class="obn-hand">' + (handHtml || '<span class="obn-more">—</span>') + '</div>' +
-        '</div></div>';
+        '</div>' +
+        meHtml +
+        '</div>';
     }
 
     function fitHand(root) {
@@ -1698,6 +1733,7 @@
         '.obn-chip{padding:.28rem .7rem;border-radius:999px;background:rgba(255,255,255,.12);font-weight:800}',
         '.obn-btn{border:0;border-radius:10px;background:#fbbf24;color:#111;font-weight:800;padding:.55rem .9rem;cursor:pointer}',
         '.obn-btn.ghost{background:rgba(255,255,255,.12);color:#fff}',
+        '.obn-btn--urge{background:#fbbf24;color:#111;box-shadow:0 0 0 4px rgba(251,191,36,.45),0 8px 18px rgba(0,0,0,.35);animation:obn-pulse 1.05s ease-in-out infinite}',
         '.obn-btn--on{outline:2px solid #fbbf24}',
         '.obn-btn--start{animation:obn-pulse 1.4s ease-in-out infinite}',
         '@keyframes obn-pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}',
@@ -1771,7 +1807,7 @@
         '.obn-pile__label,.obn-lastnote,.obn-hint,.obn-clockline{margin:0;font-weight:700;text-align:center}',
         '.obn-pile__label{font-size:.72rem;letter-spacing:.04em;opacity:.88}',
         '.obn-block{padding:.4rem .7rem;border-radius:10px;background:#7f1d1d;font-weight:800}',
-        '.obn-me{flex:0 0 auto;display:flex;justify-content:center;padding:.15rem .4rem 0}',
+        '.obn-me{flex:0 0 auto;display:flex;justify-content:center;padding:.1rem .4rem .35rem}',
         '.obn-handwrap{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;padding:.1rem .35rem .35rem}',
         '.obn-hand__label{font-size:.72rem;font-weight:800;opacity:.85;margin:0 0 .2rem;text-align:center}',
         '.obn-hand{display:flex;align-items:flex-end;justify-content:center;overflow-x:auto;width:100%;padding:.45rem .2rem .15rem;min-height:132px;box-sizing:border-box}',
@@ -1915,9 +1951,18 @@
             return;
           }
           if (HAZARDS[card]) {
+            var gameNow = getChannelState(buffer);
+            var targets = hazardTargets(card, gameNow, myNick(orbit));
             selectedCard = card;
-            pickTarget = true;
             throwMode = false;
+            if (!targets.length) {
+              pickTarget = false;
+              urgeThrow = true;
+              emit();
+              return;
+            }
+            pickTarget = true;
+            urgeThrow = false;
             emit();
             return;
           }
@@ -1931,7 +1976,7 @@
             emit();
             return;
           }
-          if (selectedCard && HAZARDS[selectedCard]) {
+          if (selectedCard && (HAZARDS[selectedCard] || urgeThrow)) {
             sendCmd(orbit, buffer, 'throw', selectedCard);
             clearChoice();
             return;
