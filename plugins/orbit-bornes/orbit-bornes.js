@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 15;
+  var BORNES_VER = 16;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1530,7 +1530,7 @@
           '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
           '<li><b>Jouer</b> — clique une carte classique pour la jouer tout de suite. Une attaque allume les adversaires : clique celui que tu vises, il se met en avant au survol</li>' +
           '<li><b>Jeter</b> — clique Jeter, puis la carte à défausser. Une carte jouée va sur un tapis, pas dans la défausse</li>' +
-          '<li><b>Pioche</b> — si l’option est active, clique le talon ou la défausse au début du tour</li>' +
+          '<li><b>Pioche</b> — au début du tour, clique la pioche. Avec l’option, tu peux aussi prendre la défausse</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
           '</ul>';
       } else if (modalKind === 'rules') {
