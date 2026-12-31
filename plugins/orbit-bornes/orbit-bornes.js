@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 14;
+  var BORNES_VER = 15;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1808,7 +1808,7 @@
           '<div class="obn-opps">' + (oppHtml || '') + '</div>' +
           '<div class="obn-felt">' +
             '<div class="obn-piles">' +
-              '<div class="obn-pile">' +
+              '<div class="obn-pile' + (canDraw ? ' obn-pile--draw' : '') + '">' +
                 '<div class="obn-pile__label">' + escHtml(pick({ fr: 'Pioche', en: 'Draw' })) +
                   ' · ' + (game.deck || 0) + '</div>' +
                 cardHtml('', { back: true, hero: true, act: canDraw ? 'draw-deck' : '', playable: canDraw }) +
@@ -2008,6 +2008,8 @@
         '@keyframes obn-closeup{0%{opacity:0;transform:scale(.55)}18%{opacity:1;transform:scale(1.04)}32%{transform:scale(1)}100%{opacity:1;transform:scale(1)}}',
         '@keyframes obn-fly{to{transform:translate(var(--dx),var(--dy)) scale(.72);opacity:.2}}',
         '.obn-pile{display:flex;flex-direction:column;align-items:center;gap:.28rem}',
+        '.obn-pile--draw .obn-pile__label{color:#fde68a;opacity:1}',
+        '.obn-pile--draw .obn-card{outline:4px solid #fbbf24;box-shadow:0 0 0 6px rgba(251,191,36,.38),0 0 24px rgba(251,191,36,.62);animation:obn-pulse 1.05s ease-in-out infinite;transform:scale(1.06)}',
         '.obn-pile__label,.obn-lastnote,.obn-hint,.obn-clockline{margin:0;font-weight:700;text-align:center}',
         '.obn-pile__label{font-size:.72rem;letter-spacing:.04em;opacity:.88}',
         '.obn-block{padding:.4rem .7rem;border-radius:10px;background:#7f1d1d;font-weight:800}',
@@ -2044,7 +2046,7 @@
         '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
         '.obn-set__opts{display:flex;gap:.35rem}',
         '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.2rem;max-width:8rem;padding:.2rem .26rem}.obn-arena--1 .obn-felt{padding-top:6.4rem}.obn-arena--2 .obn-felt{padding-top:6.2rem;padding-left:.5rem;padding-right:.5rem}.obn-panel .obn-tableau .obn-card,.obn-panel--large .obn-tableau .obn-card{--cw:24px;--ch:34px}.obn-panel .obn-seat--me .obn-tableau .obn-card,.obn-panel--large .obn-seat--me .obn-tableau .obn-card{--cw:26px;--ch:36px}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:max-content;max-width:100%}}',
-        '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card,.obn-seat--pick,.obn-fly__card,.obn-fly__show{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
+        '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card,.obn-seat--pick,.obn-fly__card,.obn-fly__show,.obn-pile--draw .obn-card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
     }
 
