@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 47;
+  var UNO_VER = 48;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -15,6 +15,7 @@
   var STORAGE_VIEW = 'ounoViewMode';
   var STORAGE_CARD = 'ounoCardSize';
   var STORAGE_HINTS = 'ounoHints';
+  var STORAGE_TOUR_DONE = 'ounoTourDone';
   var COLORS = {
     R: { id: 'R', name: 'Rouge', hex: '#E31C23', ink: '#fff' },
     V: { id: 'V', name: 'Vert', hex: '#00A651', ink: '#fff' },
@@ -51,6 +52,11 @@
     var chatBadgeArmed = false;
     var modalKind = '';
     var headMenuOpen = false;
+    var tourIndex = 0;
+    var tourActive = false;
+    var tourForced = false;
+    var tourEscHandler = null;
+    var tourTimer = 0;
     var lastWin = null;
 
     function subscribe(fn) {
@@ -1556,7 +1562,7 @@
           (mode !== VIEW_CHAT && chatUnread ? '<span class="ouno-head__unread">' +
             (chatUnread > 99 ? '99+' : String(chatUnread)) + '</span>' : '') +
           '</button>';
-      return '<div class="ouno-head__actions">' +
+      return '<div class="ouno-head__actions" data-tour="actions">' +
         '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="help" title="' +
           escHtml(pick({ fr: 'Aide', en: 'Help' })) + '">?</button>' +
         '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="rules" title="' +
@@ -1915,7 +1921,9 @@
           '<li><b>Couleur</b> — après un joker ou un +4, choisis Rouge / Vert / Bleu / Jaune</li>' +
           '<li><b>Se désinscrire</b> — à la fin d’une manche, si tu ne veux pas continuer</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!pause</code> <code>!stop</code></li>' +
-          '</ul>';
+          '</ul>' +
+          '<button type="button" class="ouno-btn ghost" data-act="tour-start">' +
+          escHtml(pick({ fr: 'Revoir le didacticiel', en: 'Replay the tutorial' })) + '</button>';
       } else if (modalKind === 'rules') {
         body = '<h3>' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</h3>' +
           '<ul class="ouno-modal__list">' +
@@ -2014,7 +2022,7 @@
               en: 'Shall we play?'
             })) + '</p>') +
           '<div class="ouno-row">' +
-          '<button type="button" class="ouno-btn ouno-btn--start" data-act="start">' +
+          '<button type="button" class="ouno-btn ouno-btn--start" data-act="start" data-tour="launch">' +
             escHtml(pick({ fr: 'Lancer une partie de UNO', en: 'Start a UNO game' })) + '</button>' +
           '</div></div>';
       }
@@ -2375,6 +2383,23 @@
         '.ouno-relaunch{margin:0;max-width:28rem;font-weight:700;opacity:.92}',
         '.ouno-block{max-width:28rem;margin:.15rem auto 0;padding:.4rem .7rem;border-radius:10px;background:#7f1d1d;color:#fff;font-weight:800;text-align:center}',
         '.ouno-block--timeout{background:#9a3412}',
+        '.ouno-tour{position:absolute;inset:0;z-index:55;pointer-events:auto;overflow:hidden}',
+        '.ouno-tour--pass{pointer-events:none}',
+        '.ouno-tour--pass .ouno-tour__card{pointer-events:auto}',
+        '.ouno-tour__spot{position:absolute;z-index:1;pointer-events:none;border-radius:12px;box-shadow:0 0 0 3px #FFD100,0 0 0 9999px rgba(3,18,12,.62);transition:top .2s ease,left .2s ease,width .2s ease,height .2s ease}',
+        '.ouno-tour--launch .ouno-tour__spot{border-radius:999px;animation:ounoTourPulse 1.15s ease-in-out infinite}',
+        '@keyframes ounoTourPulse{0%,100%{box-shadow:0 0 0 4px #FFD100,0 0 0 9999px rgba(3,18,12,.58)}50%{box-shadow:0 0 0 9px #E31C23,0 0 0 9999px rgba(3,18,12,.5)}}',
+        '.ouno-tour__card{position:absolute;z-index:2;width:min(22.5rem,calc(100% - 1.5rem));background:#10261d;color:#f8fafc;border-radius:16px;padding:.9rem 1rem .85rem;box-shadow:0 18px 40px -12px rgba(0,0,0,.55);border:1px solid rgba(255,209,0,.35)}',
+        '.ouno-tour__n{margin:0 0 .28rem;font-size:.68rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#FFD100}',
+        '.ouno-tour__card h3{margin:0 0 .4rem;font-size:1.05rem;font-weight:900}',
+        '.ouno-tour__card p{margin:0;font-size:.84rem;line-height:1.45}',
+        '.ouno-tour__list{margin:.45rem 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:.28rem}',
+        '.ouno-tour__list li{display:flex;align-items:flex-start;gap:.45rem;font-size:.8rem;line-height:1.35}',
+        '.ouno-tour__ico{flex-shrink:0;width:1.45rem;height:1.45rem;border-radius:7px;display:grid;place-items:center;background:#E31C23;color:#fff;font-size:.78rem;font-weight:900}',
+        '.ouno-tour__nav{display:flex;align-items:center;justify-content:space-between;gap:.45rem;margin-top:.85rem}',
+        '.ouno-tour__skip{border:0;background:none;color:#d1d5db;font-size:.78rem;font-weight:700;cursor:pointer;text-decoration:underline;padding:.25rem}',
+        '.ouno-tour__next{border:0;border-radius:999px;padding:.5rem 1rem;font-size:.84rem;font-weight:900;cursor:pointer;background:#E31C23;color:#fff;min-height:38px}',
+        '@media (prefers-reduced-motion:reduce){.ouno-tour--launch .ouno-tour__spot{animation:none}}',
         '.ouno-modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.ouno-modal__box{width:min(28rem,100%);background:#10261d;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
         '.ouno-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
@@ -2488,12 +2513,239 @@
       hand.style.setProperty('--ouno-shift', (-Math.max(0, shift)).toFixed(2) + 'px');
     }
 
+    function tourDone(orbit) {
+      try {
+        if (orbit) return orbit.storage.get(STORAGE_TOUR_DONE, false) === true;
+      } catch (e) { /* ignore */ }
+      return false;
+    }
+
+    function markTourDone(orbit) {
+      try { if (orbit) orbit.storage.set(STORAGE_TOUR_DONE, true); } catch (e) { /* ignore */ }
+    }
+
+    function tourSteps() {
+      return [
+        {
+          sel: '[data-tour="head"]',
+          title: pick({ fr: 'Bienvenue au UNO !', en: 'Welcome to UNO!' }),
+          html: '<p>' + escHtml(pick({
+            fr: 'Ce bandeau rouge reste affiché pendant la partie. À droite, le menu. Ensuite, on voit comment lancer une partie et jouer.',
+            en: 'This red bar stays on screen during the game. The menu is on the right. Next, you’ll see how to start and play.',
+          })) + '</p>',
+        },
+        {
+          sel: '[data-tour="actions"]',
+          title: pick({ fr: 'Les icônes du menu', en: 'Menu icons' }),
+          html: (window.innerWidth <= 720
+            ? '<p>' + escHtml(pick({ fr: 'Sur un petit écran, ouvre le menu ⋯.', en: 'On a small screen, open the ⋯ menu.' })) + '</p>'
+            : '') +
+            '<ul class="ouno-tour__list">' +
+            '<li><span class="ouno-tour__ico">?</span>' + escHtml(pick({ fr: 'Aide : commandes, et ce didacticiel.', en: 'Help: commands, and this tutorial.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">☰</span>' + escHtml(pick({ fr: 'Règles du jeu.', en: 'Game rules.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">⚙</span>' + escHtml(pick({ fr: 'Taille des cartes et surlignage.', en: 'Card size and highlighting.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">▢</span>' + escHtml(pick({ fr: 'Plein écran ou jeu + tchat.', en: 'Fullscreen or game + chat.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">💬</span>' + escHtml(pick({ fr: 'Afficher uniquement le tchat.', en: 'Show chat only.' })) + '</li>' +
+          '</ul>',
+        },
+        {
+          sel: '[data-tour="launch"]',
+          title: pick({ fr: 'Lancer une partie', en: 'Start a game' }),
+          html: '<p>' + escHtml(pick({
+            fr: 'Appuie sur ce bouton. Tu es inscrit tout de suite. Les autres ont un chrono pour rejoindre. Si tu es seul, la partie part contre l’IA.',
+            en: 'Press this button. You are signed up at once. Others have a timer to join. If you are alone, the game starts against the AI.',
+          })) + '</p>',
+          launch: true,
+        },
+        {
+          sel: '[data-tour="launch"]',
+          title: pick({ fr: 'Comment jouer', en: 'How to play' }),
+          html: '<ul class="ouno-tour__list">' +
+            '<li><span class="ouno-tour__ico">1</span>' + escHtml(pick({ fr: 'À ton tour, clique une carte de ta main.', en: 'On your turn, click a card in your hand.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">2</span>' + escHtml(pick({ fr: 'Si tu ne peux pas jouer, la pioche pulse : clique-la, puis joue ou passe.', en: 'If you cannot play, the draw pile pulses: click it, then play or pass.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">3</span>' + escHtml(pick({ fr: 'Après un joker ou un +4, choisis la couleur.', en: 'After a wild or a +4, choose the color.' })) + '</li>' +
+          '</ul>',
+        },
+        {
+          sel: '[data-tour="head"]',
+          title: pick({ fr: 'Les règles en bref', en: 'Rules in brief' }),
+          html: '<ul class="ouno-tour__list">' +
+            '<li><span class="ouno-tour__ico">=</span>' + escHtml(pick({ fr: 'Pose une carte de la même couleur ou de la même valeur.', en: 'Play a card of the same color or the same value.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">+</span>' + escHtml(pick({ fr: 'Saute, Inverse, +2, joker et +4 ont leurs effets. Un +2 se pose sur un autre +2.', en: 'Skip, Reverse, +2, wild and +4 keep their effects. A +2 can be played on another +2.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">4</span>' + escHtml(pick({ fr: 'Le +4 est interdit si tu as encore la couleur en cours. Le suivant pioche 4 et passe.', en: 'A +4 is forbidden if you still have the current color. The next player draws 4 and skips.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">!</span>' + escHtml(pick({ fr: 'Quand il te reste une carte, le bot annonce UNO. Le premier sans carte gagne.', en: 'When you have one card left, the bot calls UNO. The first player with no cards wins.' })) + '</li>' +
+          '</ul>',
+        },
+      ];
+    }
+
+    function closeUnoTour(orbit, done) {
+      tourActive = false;
+      tourForced = false;
+      if (tourTimer) {
+        clearTimeout(tourTimer);
+        tourTimer = 0;
+      }
+      if (tourEscHandler) {
+        document.removeEventListener('keydown', tourEscHandler);
+        tourEscHandler = null;
+      }
+      window.removeEventListener('resize', layoutTourStep);
+      var overlay = document.getElementById('ouno-tour');
+      if (overlay) overlay.remove();
+      if (done) markTourDone(orbit || pluginOrbit);
+    }
+
+    function layoutTourStep() {
+      var overlay = document.getElementById('ouno-tour');
+      if (!overlay) return;
+      var steps = tourSteps();
+      var step = steps[tourIndex];
+      if (!step) return;
+      var root = document.getElementById('ouno-dom-panel');
+      var host = overlay.parentElement || root;
+      if (!host) return;
+      var el = root && root.querySelector(step.sel);
+      var spot = overlay.querySelector('.ouno-tour__spot');
+      var card = overlay.querySelector('.ouno-tour__card');
+      if (!spot || !card) return;
+      overlay.classList.toggle('ouno-tour--launch', !!step.launch);
+      overlay.classList.toggle('ouno-tour--pass', !!step.launch);
+      var pad = step.launch ? 8 : 6;
+      var hr = host.getBoundingClientRect();
+      var r;
+      if (el) {
+        r = el.getBoundingClientRect();
+      } else {
+        r = { top: hr.top + 36, left: hr.left + 12, width: Math.min(280, hr.width - 24), height: 40, bottom: hr.top + 76 };
+      }
+      spot.style.top = Math.max(0, r.top - hr.top - pad) + 'px';
+      spot.style.left = Math.max(0, r.left - hr.left - pad) + 'px';
+      spot.style.width = Math.max(24, r.width + pad * 2) + 'px';
+      spot.style.height = Math.max(24, r.height + pad * 2) + 'px';
+      var cardW = Math.min(360, Math.max(200, hr.width - 24));
+      var left = Math.min(Math.max(12, r.left - hr.left), hr.width - cardW - 12);
+      var top = (r.bottom - hr.top) + 14;
+      card.style.width = cardW + 'px';
+      card.style.left = Math.max(8, left) + 'px';
+      card.style.top = '0px';
+      var ch = card.offsetHeight || 180;
+      if (top + ch > hr.height - 12) top = Math.max(12, r.top - hr.top - 12 - ch);
+      if (top < 8) top = 8;
+      card.style.top = top + 'px';
+    }
+
+    function renderTourCard() {
+      var overlay = document.getElementById('ouno-tour');
+      if (!overlay) return;
+      var steps = tourSteps();
+      var step = steps[tourIndex];
+      if (!step) return;
+      var last = tourIndex >= steps.length - 1;
+      var card = overlay.querySelector('.ouno-tour__card');
+      if (!card) return;
+      card.innerHTML =
+        '<p class="ouno-tour__n">' + escHtml(pick({ fr: 'Didacticiel', en: 'Tutorial' })) + ' · ' +
+          (tourIndex + 1) + ' / ' + steps.length + '</p>' +
+        '<h3>' + escHtml(step.title) + '</h3>' +
+        step.html +
+        '<div class="ouno-tour__nav">' +
+          '<button type="button" class="ouno-tour__skip" data-act="tour-skip">' +
+            escHtml(last
+              ? pick({ fr: 'Fermer', en: 'Close' })
+              : pick({ fr: 'Passer', en: 'Skip' })) +
+          '</button>' +
+          '<button type="button" class="ouno-tour__next" data-act="' + (last ? 'tour-done' : 'tour-next') + '">' +
+            escHtml(last
+              ? pick({ fr: 'C’est compris !', en: 'Got it!' })
+              : pick({ fr: 'Suivant', en: 'Next' })) +
+          '</button>' +
+        '</div>';
+      requestAnimationFrame(layoutTourStep);
+    }
+
+    function startUnoTour(orbit, root, forced) {
+      if (tourActive) {
+        var live = document.getElementById('ouno-tour');
+        if (live && root && live.parentNode !== root) root.appendChild(live);
+        layoutTourStep();
+        return;
+      }
+      var panel = root || document.getElementById('ouno-dom-panel');
+      if (!panel || !panel.querySelector('[data-tour="launch"]')) return;
+      if (getViewMode(orbit) === VIEW_CHAT) {
+        tourForced = !!forced;
+        setViewMode(orbit, VIEW_FULL);
+        return;
+      }
+      tourForced = !!forced;
+      tourActive = true;
+      tourIndex = 0;
+      modalKind = '';
+      headMenuOpen = false;
+      var old = document.getElementById('ouno-tour');
+      if (old) old.remove();
+      var overlay = document.createElement('div');
+      overlay.id = 'ouno-tour';
+      overlay.className = 'ouno-tour';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-label', pick({ fr: 'Didacticiel Uno', en: 'Uno tutorial' }));
+      overlay.innerHTML = '<div class="ouno-tour__spot"></div><div class="ouno-tour__card"></div>';
+      overlay.addEventListener('click', function (ev) {
+        var btn = ev.target && ev.target.closest ? ev.target.closest('[data-act]') : null;
+        var act = btn && btn.getAttribute('data-act');
+        if (!act || act.indexOf('tour-') !== 0) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (act === 'tour-skip' || act === 'tour-done') {
+          closeUnoTour(orbit, true);
+          emit();
+          return;
+        }
+        if (act === 'tour-next') {
+          tourIndex += 1;
+          if (tourIndex >= tourSteps().length) {
+            closeUnoTour(orbit, true);
+            emit();
+          } else renderTourCard();
+        }
+      });
+      tourEscHandler = function (ev) {
+        if (ev.key !== 'Escape') return;
+        closeUnoTour(orbit, true);
+        emit();
+      };
+      document.addEventListener('keydown', tourEscHandler);
+      window.addEventListener('resize', layoutTourStep);
+      panel.appendChild(overlay);
+      renderTourCard();
+    }
+
+    function scheduleUnoTour(orbit, root) {
+      if (tourActive) {
+        var live = document.getElementById('ouno-tour');
+        if (live && root && live.parentNode !== root) root.appendChild(live);
+        requestAnimationFrame(layoutTourStep);
+        return;
+      }
+      if (!root || !root.querySelector || !root.querySelector('[data-tour="launch"]')) return;
+      if (modalKind) return;
+      if (getViewMode(orbit) === VIEW_CHAT) return;
+      if (!tourForced && tourDone(orbit)) return;
+      if (tourTimer) clearTimeout(tourTimer);
+      tourTimer = setTimeout(function () {
+        tourTimer = 0;
+        startUnoTour(orbit, root, tourForced);
+      }, 500);
+    }
+
     function renderDomPanel(orbit, root) {
       var buffer = orbit.state.active();
       var on = isUnoChannel(orbit, buffer);
       var c = cfg(orbit);
       var mode = getViewMode(orbit);
       if (!on) {
+        if (tourActive) closeUnoTour(orbit, false);
         root.hidden = true;
         root.innerHTML = '';
         clearShellLayout();
@@ -2524,8 +2776,10 @@
         : (game.toast || '');
       var liveDraw = root.querySelector('.ouno-drawfx');
       if (liveDraw) liveDraw.remove();
+      var tourKeep = tourActive ? document.getElementById('ouno-tour') : null;
+      if (tourKeep && tourKeep.parentNode) tourKeep.parentNode.removeChild(tourKeep);
       root.innerHTML =
-        '<div class="ouno-head">' +
+        '<div class="ouno-head" data-tour="head">' +
           '<span class="ouno-head__logo">UNO</span>' +
           '<span class="ouno-head__title">UNO</span>' +
           '<span class="ouno-head__badge">' + escHtml(badge) + '</span>' +
@@ -2538,6 +2792,31 @@
         modalHtml(orbit);
 
       root.onclick = function (ev) {
+        var tourBtn = ev.target.closest('[data-act^="tour-"]');
+        if (tourBtn) {
+          var tourAct = tourBtn.getAttribute('data-act');
+          if (tourAct === 'tour-start') {
+            modalKind = '';
+            headMenuOpen = false;
+            tourForced = true;
+            if (getViewMode(orbit) === VIEW_CHAT) setViewMode(orbit, VIEW_FULL);
+            else emit();
+            return;
+          }
+          if (tourAct === 'tour-skip' || tourAct === 'tour-done') {
+            closeUnoTour(orbit, true);
+            emit();
+            return;
+          }
+          if (tourAct === 'tour-next') {
+            tourIndex += 1;
+            if (tourIndex >= tourSteps().length) {
+              closeUnoTour(orbit, true);
+              emit();
+            } else renderTourCard();
+            return;
+          }
+        }
         var stop = ev.target.closest('[data-stop]');
         var closer = ev.target.closest('[data-act="modal-close"]');
         if (closer && (!stop || closer.getAttribute('data-act') === 'modal-close')) {
@@ -2620,6 +2899,10 @@
       flushPlayFx(orbit, root);
       flushDrawFx(orbit, root);
       fitHand(root);
+      var canTour = !botOffline && game.phase === 'idle' && !!root.querySelector('[data-tour="launch"]');
+      if (tourKeep && tourActive && canTour) root.appendChild(tourKeep);
+      if (canTour) scheduleUnoTour(orbit, root);
+      else if (tourActive) closeUnoTour(orbit, true);
     }
 
     function mountDomPanel(orbit) {
