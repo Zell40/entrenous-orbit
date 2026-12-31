@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 17;
+  var BORNES_VER = 18;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -86,6 +86,7 @@
     var modalKind = '';
     var headMenuOpen = false;
     var selectedCard = '';
+    var selectedIndex = -1;
     var pickTarget = false;
     var throwMode = false;
     var urgeThrow = false;
@@ -96,6 +97,7 @@
 
     function clearChoice() {
       selectedCard = '';
+      selectedIndex = -1;
       pickTarget = false;
       throwMode = false;
       urgeThrow = false;
@@ -1453,7 +1455,8 @@
         '<span class="obn-card__name">' + escHtml(info.name) + '</span>';
       if (opts.act) {
         return '<button type="button" class="' + cls + '" data-act="' + opts.act + '" data-card="' +
-          escHtml(id) + '" title="' + escHtml(info.name) + '">' + inner + '</button>';
+          escHtml(id) + '"' + (opts.index == null ? '' : ' data-index="' + opts.index + '"') +
+          ' title="' + escHtml(info.name) + '">' + inner + '</button>';
       }
       return '<div class="' + cls + '" title="' + escHtml(info.name) + '">' + inner + '</div>';
     }
@@ -1587,7 +1590,7 @@
           '<li><b>Rejoindre</b> — d’autres joueurs peuvent s’inscrire avant la fin du chrono</li>' +
           '<li><b>Jouer sans attendre contre IA</b> — si tu es seul, la partie part tout de suite contre l’IA</li>' +
           '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
-          '<li><b>Jouer</b> — clique une carte classique pour la jouer tout de suite. Une attaque allume les adversaires : clique celui que tu vises, il se met en avant au survol</li>' +
+          '<li><b>Jouer</b> — clique une carte pour la sélectionner, puis reclique-la pour la jouer. Une attaque allume les adversaires : clique celui que tu vises, il se met en avant au survol</li>' +
           '<li><b>Jeter</b> — clique Jeter, puis la carte à défausser. Une carte jouée va sur un tapis, pas dans la défausse</li>' +
           '<li><b>Pioche</b> — au début du tour, clique la pioche. Avec l’option, tu peux aussi prendre la défausse</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
@@ -1796,13 +1799,19 @@
 
       var canAct = myTurn && !game.awaitDraw;
       var canDraw = myTurn && game.awaitDraw;
-      var handHtml = (hand || []).map(function (card) {
+      if (selectedIndex >= 0 && (!hand || hand[selectedIndex] !== selectedCard)) {
+        selectedCard = '';
+        selectedIndex = -1;
+        pickTarget = false;
+        urgeThrow = false;
+      }
+      var handHtml = (hand || []).map(function (card, index) {
         var ok = hints && canAct && canPlayCard(card, mePlayer, game);
         return cardHtml(card, {
           act: mine && canAct ? 'select' : '',
-          playable: ok,
+          index: index,
           dim: hints && canAct && !ok,
-          selected: selectedCard === card
+          selected: selectedIndex === index
         });
       }).join('');
 
@@ -1846,8 +1855,12 @@
             en: 'This card cannot be played. Click Discard to throw it.'
           })
           : pick({
-            fr: 'À toi. Clique une carte pour la jouer.',
-            en: 'Your turn. Click a card to play it.'
+            fr: selectedIndex >= 0
+              ? 'Carte sélectionnée. Clique-la encore pour la jouer.'
+              : 'À toi. Clique une carte pour la sélectionner.',
+            en: selectedIndex >= 0
+              ? 'Card selected. Click it again to play it.'
+              : 'Your turn. Click a card to select it.'
           })) + '</p>' +
           '<div class="obn-row"><button type="button" class="obn-btn' +
           (urgeThrow ? ' obn-btn--urge' : ' ghost') + '" data-act="throw">' +
@@ -2097,7 +2110,9 @@
         '.obn-card__back span{font-size:.58rem;font-weight:800;letter-spacing:.08em}',
         '.obn-card--empty{background:rgba(255,255,255,.06);border-style:dashed;border-color:rgba(255,255,255,.28);box-shadow:none}',
         '.obn-card--play{outline:3px solid #fbbf24}',
-        '.obn-card--on{transform:translateY(-8px);box-shadow:0 10px 16px rgba(0,0,0,.35)}',
+        '.obn-card--on{transform:translateY(-14px) scale(1.06);outline:4px solid #fde68a;box-shadow:0 0 0 5px rgba(253,230,138,.5),0 16px 24px rgba(0,0,0,.42);z-index:3}',
+        '.obn-lastnote{font-size:1.15rem;font-weight:900;color:#fde68a}',
+        '.obn-fly__label{font-size:1.45rem;line-height:1.2}',
         '.obn-card--dim{opacity:.55}',
         '.obn-modal{position:absolute;inset:0;background:rgba(2,8,16,.62);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.obn-modal__box{width:min(34rem,100%);background:#102033;border-radius:14px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
@@ -2209,7 +2224,8 @@
         if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
         if (act === 'select') {
           var card = btn.getAttribute('data-card') || '';
-          if (!card) return;
+          var index = Number(btn.getAttribute('data-index'));
+          if (!card || !isFinite(index)) return;
           if (throwMode) {
             sendCmd(orbit, buffer, 'throw', card);
             clearChoice();
@@ -2217,19 +2233,25 @@
           }
           var gameNow = getChannelState(buffer);
           var meNow = playerOf(gameNow, myNick(orbit));
-          if (!canPlayCard(card, meNow, gameNow)) {
+          var again = selectedIndex === index;
+          if (!again) {
             selectedCard = card;
-            pickTarget = false;
+            selectedIndex = index;
             throwMode = false;
-            urgeThrow = true;
+            if (!canPlayCard(card, meNow, gameNow)) {
+              pickTarget = false;
+              urgeThrow = true;
+            } else if (HAZARDS[card]) {
+              pickTarget = true;
+              urgeThrow = false;
+            } else {
+              pickTarget = false;
+              urgeThrow = false;
+            }
             emit();
             return;
           }
-          if (HAZARDS[card]) {
-            selectedCard = card;
-            throwMode = false;
-            pickTarget = true;
-            urgeThrow = false;
+          if (!canPlayCard(card, meNow, gameNow) || HAZARDS[card]) {
             emit();
             return;
           }
@@ -2254,6 +2276,7 @@
           }
           throwMode = true;
           selectedCard = '';
+          selectedIndex = -1;
           pickTarget = false;
           emit();
           return;
@@ -2315,13 +2338,18 @@
         show.innerHTML = cardHtml(moveFx.card, { hero: true });
         var label = document.createElement('div');
         label.className = 'obn-fly__label';
+        var actor = moveFx.nick || '';
         label.textContent = moveFx.kind === 'draw'
           ? pick({ fr: 'Tu pioches', en: 'You draw' })
-          : (moveFx.kind === 'hit'
-            ? pick({ fr: 'Attaque reçue', en: 'Attack received' })
-            : (moveFx.kind === 'throw'
-              ? pick({ fr: 'Carte jetée', en: 'Card discarded' })
-              : pick({ fr: 'Carte jouée', en: 'Card played' })));
+          : (moveFx.kind === 'throw'
+            ? pick({
+              fr: (actor || 'Un joueur') + ' jette la carte',
+              en: (actor || 'A player') + ' discards the card'
+            })
+            : pick({
+              fr: (actor || 'Un joueur') + ' joue la carte',
+              en: (actor || 'A player') + ' plays the card'
+            }));
         show.appendChild(label);
         layer.appendChild(show);
         root.appendChild(layer);
