@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 6;
+  var BORNES_VER = 7;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -15,6 +15,7 @@
   var STORAGE_VIEW = 'obnViewMode';
   var STORAGE_CARD = 'obnCardSize';
   var STORAGE_HINTS = 'obnHints';
+  var STORAGE_RULES = 'obnRules';
   var HAZARDS = {
     RedLight: 1,
     MaxSpeed: 1,
@@ -289,6 +290,52 @@
       try { return orbit.storage.get(STORAGE_HINTS, '1') !== '0'; } catch (e) { return true; }
     }
 
+    function localRules(orbit) {
+      var raw = '';
+      try { raw = String(orbit.storage.get(STORAGE_RULES, '') || ''); } catch (e) { raw = ''; }
+      return {
+        nogr: raw.indexOf('nogr') !== -1,
+        over: raw.indexOf('over') !== -1
+      };
+    }
+
+    function saveLocalRules(orbit, rules) {
+      var bits = [];
+      if (rules && rules.nogr) bits.push('nogr');
+      if (rules && rules.over) bits.push('over');
+      try { orbit.storage.set(STORAGE_RULES, bits.join(',')); } catch (e) { /* ignore */ }
+    }
+
+    function rulesArg(rules) {
+      var bits = [];
+      if (rules && rules.nogr) bits.push('nogr');
+      if (rules && rules.over) bits.push('over');
+      return bits.join(',');
+    }
+
+    function sessionRules(game) {
+      if (game && (game.phase === 'join' || game.phase === 'play')) {
+        return { nogr: !!game.nogr, over: !!game.over };
+      }
+      return null;
+    }
+
+    function shownRules(orbit, game) {
+      return sessionRules(game) || localRules(orbit);
+    }
+
+    function rulesSummary(orbit, game) {
+      var rules = shownRules(orbit, game);
+      return [
+        rules.nogr
+          ? pick({ fr: 'Parade sans feu vert', en: 'Remedy without green light' })
+          : pick({ fr: 'Feu vert après parade', en: 'Green light after remedy' }),
+        rules.over
+          ? pick({ fr: 'Dépasser 1000 km gagne', en: 'Going over 1000 wins' })
+          : pick({ fr: '1000 km pile', en: 'Exactly 1000 km' })
+      ].join(' · ');
+    }
+
     function isNarrowScreen() {
       return window.matchMedia('(max-width:880px)').matches;
     }
@@ -523,6 +570,8 @@
         block: '',
         endWhy: '',
         bots: [],
+        nogr: false,
+        over: false,
         updatedAt: 0
       };
     }
@@ -569,6 +618,7 @@
       var sts = String(tagVal(tags, '+sts') || '').split(',');
       var lim = String(tagVal(tags, '+lim') || '').split(',');
       var bottes = String(tagVal(tags, '+bottes') || '').split(';');
+      var miles = String(tagVal(tags, '+miles') || '').split(';');
       return nicks.map(function (nick, i) {
         return {
           nick: nick,
@@ -576,7 +626,8 @@
           km: Number(kms[i]) || 0,
           status: String(sts[i] || '').trim(),
           limited: String(lim[i] || '') === '1',
-          bottes: splitList(bottes[i] || '')
+          bottes: splitList(bottes[i] || ''),
+          miles: splitList(miles[i] || '')
         };
       });
     }
@@ -603,14 +654,17 @@
       return null;
     }
 
-    function canPlayCard(card, player) {
+    function canPlayCard(card, player, game) {
       if (!player) return false;
       if (DISTANCES[card]) {
         if (player.status !== 'GreenLight') return false;
         if (player.limited && Number(card) > 50) return false;
         return true;
       }
-      if (card === 'GreenLight') return !!TO_GREEN[player.status];
+      if (card === 'GreenLight') {
+        if (game && game.nogr) return player.status === 'RedLight';
+        return !!TO_GREEN[player.status];
+      }
       if (card === 'EndMaxSpeed') return !!player.limited;
       if (card === 'Repairing') return player.status === 'Accident';
       if (card === 'SpareWheel') return player.status === 'Flat';
@@ -647,6 +701,8 @@
         lastAct: tagVal(tags, '+lastact'),
         target: tagVal(tags, '+target'),
         bots: splitList(tagVal(tags, '+bots')),
+        nogr: tagVal(tags, '+nogr') === '1',
+        over: tagVal(tags, '+over') === '1',
         block: '',
         toast: phaseToast(phase, tagVal(tags, '+turn'), splitList(tagVal(tags, '+bots')))
       });
@@ -842,6 +898,10 @@
       }
       var text = pick({ fr: (nick || '') + ' joue ' + name, en: (nick || '') + ' plays ' + name });
       if (target) text += pick({ fr: ' sur ', en: ' on ' }) + target;
+      if (DISTANCES[card]) text += ' · +' + card + ' km';
+      else if (card === 'Priority' || card === 'AceDriver' || card === 'Puncture-Proof' || card === 'Tank') {
+        text += pick({ fr: ' · +100 km', en: ' · +100 km' });
+      }
       return text;
     }
 
@@ -1114,14 +1174,27 @@
     }
 
     function meterHtml(km) {
-      var n = Math.max(0, Math.min(1000, Number(km) || 0));
+      var n = Math.max(0, Number(km) || 0);
+      var pct = Math.min(100, n / 10);
       return '<div class="obn-meter" title="' + n + ' / 1000 km">' +
-        '<span style="width:' + (n / 10) + '%"></span><b>' + n + ' km</b></div>';
+        '<span style="width:' + pct + '%"></span><b>' + n + ' km</b></div>';
+    }
+
+    function milesHtml(player) {
+      var miles = (player && player.miles) || [];
+      var last = miles.length ? miles[miles.length - 1] : '';
+      var face = last
+        ? cardHtml(last)
+        : '<div class="obn-card obn-card--empty" aria-hidden="true"></div>';
+      return '<div class="obn-tableau__pile obn-tableau__pile--pts"><small>' +
+        escHtml(pick({ fr: 'Points', en: 'Miles' })) +
+        (miles.length ? ' · ' + miles.length : '') + '</small>' + face + '</div>';
     }
 
     function tableauHtml(player) {
       var battle = player.status || 'RedLight';
-      var piles = '<div class="obn-tableau__pile"><small>' +
+      var piles = milesHtml(player) +
+        '<div class="obn-tableau__pile"><small>' +
         escHtml(pick({ fr: 'Bataille', en: 'Battle' })) + '</small>' +
         cardHtml(battle) + '</div>';
       if (player.limited) {
@@ -1142,11 +1215,16 @@
       return '<article class="obn-seat' + (opts.turn ? ' obn-seat--turn' : '') + (opts.me ? ' obn-seat--me' : '') +
         (opts.seat ? ' obn-seat--' + opts.seat : '') +
         (opts.target ? ' obn-seat--pick' : '') + '"' +
-        (opts.target ? ' data-act="target" data-nick="' + escHtml(player.nick) + '"' : '') + '>' +
+        (opts.target
+          ? ' data-act="target" data-nick="' + escHtml(player.nick) + '" role="button" tabindex="0" title="' +
+            escHtml(pick({ fr: 'Attaquer ', en: 'Attack ' }) + player.nick) + '"'
+          : '') + '>' +
         '<header><strong>' + escHtml(player.nick) +
         (opts.ai ? ' <span class="obn-ai">' + escHtml(pick({ fr: 'IA', en: 'AI' })) + '</span>' : '') +
         '</strong>' +
-        (opts.turn ? '<em>' + escHtml(pick({ fr: 'à jouer', en: 'to play' })) + '</em>' : '') +
+        (opts.target
+          ? '<em class="obn-seat__aim">' + escHtml(pick({ fr: 'Cible', en: 'Target' })) + '</em>'
+          : (opts.turn ? '<em>' + escHtml(pick({ fr: 'à jouer', en: 'to play' })) + '</em>' : '')) +
         '<span>' + (player.count || 0) + ' ' + escHtml(pick({ fr: 'cartes', en: 'cards' })) + '</span></header>' +
         meterHtml(player.km) +
         '<p>' + escHtml(statusLabel(player.status)) +
@@ -1189,7 +1267,7 @@
         '</span></div>';
     }
 
-    function modalHtml(orbit) {
+    function modalHtml(orbit, game) {
       if (!modalKind) return '';
       var body = '';
       if (modalKind === 'help') {
@@ -1199,25 +1277,44 @@
           '<li><b>Rejoindre</b> — d’autres joueurs peuvent s’inscrire avant la fin du chrono</li>' +
           '<li><b>Jouer sans attendre contre IA</b> — si tu es seul, la partie part tout de suite contre l’IA</li>' +
           '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
-          '<li><b>Jouer</b> — clique une carte classique pour la jouer tout de suite. Une attaque demande ensuite une cible</li>' +
+          '<li><b>Jouer</b> — clique une carte classique pour la jouer tout de suite. Une attaque allume les adversaires : clique celui que tu vises, il se met en avant au survol</li>' +
           '<li><b>Jeter</b> — clique Jeter, puis la carte à défausser</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
           '</ul>';
       } else if (modalKind === 'rules') {
         body = '<h3>' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</h3>' +
           '<ul class="obn-modal__list">' +
-          '<li>Le but est d’atteindre exactement 1000 km. Au-delà, le joueur est éliminé. S’il n’y a qu’un joueur, une IA peut prendre la place du second.</li>' +
+          '<li>' + escHtml(shownRules(orbit, game).over
+            ? pick({
+              fr: 'Le but est d’atteindre 1000 km. Dépasser 1000 fait aussi gagner. S’il n’y a qu’un joueur, une IA peut prendre la place du second.',
+              en: 'The goal is to reach 1000 km. Going over 1000 also wins. If only one player joins, an AI can take the second seat.'
+            })
+            : pick({
+              fr: 'Le but est d’atteindre exactement 1000 km. Au-delà, le joueur est éliminé. S’il n’y a qu’un joueur, une IA peut prendre la place du second.',
+              en: 'The goal is exactly 1000 km. Going over eliminates the player. If only one player joins, an AI can take the second seat.'
+            })) + '</li>' +
           '<li>Au début du tour, on pioche. Ensuite on joue une carte, ou on en jette une.</li>' +
           '<li>Pour avancer, il faut être en feu vert. On part en feu rouge : il faut d’abord poser un feu vert.</li>' +
           '<li>Feu rouge, accident, crevaison et panne ne visent qu’un joueur déjà en feu vert, et seulement s’il n’a pas la botte correspondante déjà posée.</li>' +
           '<li>La limite 50 peut viser n’importe quel adversaire pas encore limité. Tant qu’elle est posée, 75, 100 et 200 sont refusés.</li>' +
-          '<li>Après accident, crevaison ou panne : d’abord la parade, puis un feu vert. Le feu rouge se lève directement avec un feu vert.</li>' +
+          '<li>' + escHtml(shownRules(orbit, game).nogr
+            ? pick({
+              fr: 'Après accident, crevaison ou panne, la parade suffit : on repart sans reposer de feu vert. Le feu rouge se lève avec un feu vert.',
+              en: 'After an accident, puncture or empty tank, the remedy is enough: you restart without a green light. A red light still needs a green light.'
+            })
+            : pick({
+              fr: 'Après accident, crevaison ou panne : d’abord la parade, puis un feu vert. Le feu rouge se lève directement avec un feu vert.',
+              en: 'After an accident, puncture or empty tank: first the remedy, then a green light. A red light is lifted directly with a green light.'
+            })) + '</li>' +
           '<li>Une botte se pose à tout moment : +100 km, et elle reste visible. En main, elle peut contrer l’attaque : coup fourré, bonus, puis le joueur saute son prochain tour.</li>' +
           '<li>Prioritaire posée : plus de feu rouge ni de limite, et on repart sans reposer de feu vert.</li>' +
           '</ul>';
       } else if (modalKind === 'settings') {
         var size = cardSize(orbit);
         var hints = hintsOn(orbit);
+        var rules = shownRules(orbit, game);
+        var live = game && (game.phase === 'join' || game.phase === 'play');
+        var canEditRules = !game || game.phase === 'idle' || (game.phase === 'join' && inGame(game, myNick(orbit)));
         body = '<h3>' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</h3>' +
           '<div class="obn-set">' +
           '<div class="obn-set__row"><span>' + escHtml(pick({ fr: 'Taille des cartes', en: 'Card size' })) + '</span>' +
@@ -1228,6 +1325,33 @@
           '<div class="obn-set__row"><span>' + escHtml(pick({ fr: 'Surligner les cartes jouables', en: 'Highlight playable cards' })) + '</span>' +
           '<button type="button" class="obn-btn ghost' + (hints ? ' obn-btn--on' : '') + '" data-act="toggle-hints">' +
           (hints ? 'Oui' : 'Non') + '</button></div>' +
+          '<div class="obn-set__row"><span>' + escHtml(pick({
+            fr: 'Feu vert après une parade',
+            en: 'Green light after a remedy'
+          })) + '</span>' +
+          '<button type="button" class="obn-btn ghost' + (!rules.nogr ? ' obn-btn--on' : '') + '" data-act="rule-nogr"' +
+          (canEditRules ? '' : ' disabled') + '>' +
+          escHtml(!rules.nogr
+            ? pick({ fr: 'Demandé', en: 'Required' })
+            : pick({ fr: 'Pas demandé', en: 'Not required' })) + '</button></div>' +
+          '<div class="obn-set__row"><span>' + escHtml(pick({
+            fr: 'Dépasser 1000 km',
+            en: 'Go over 1000 km'
+          })) + '</span>' +
+          '<button type="button" class="obn-btn ghost' + (rules.over ? ' obn-btn--on' : '') + '" data-act="rule-over"' +
+          (canEditRules ? '' : ' disabled') + '>' +
+          escHtml(rules.over
+            ? pick({ fr: 'Gagne', en: 'Wins' })
+            : pick({ fr: 'Élimine', en: 'Out' })) + '</button></div>' +
+          (live && game.phase === 'play'
+            ? '<p class="obn-hint">' + escHtml(pick({
+              fr: 'Ces deux règles restent celles de la partie en cours.',
+              en: 'These two rules stay as they are for the current game.'
+            })) + '</p>'
+            : '<p class="obn-hint">' + escHtml(pick({
+              fr: 'Ces deux règles s’appliquent à la partie que tu lances, ou aux inscriptions en cours.',
+              en: 'These two rules apply to the game you start, or to the current join window.'
+            })) + '</p>') +
           '</div>';
       }
       return '<div class="obn-modal" data-act="modal-close">' +
@@ -1313,6 +1437,7 @@
               : pick({ fr: 'Tu es inscrit. La partie part à la fin du chrono.', en: 'You are in. The game starts when the timer ends.' }))
             : pick({ fr: 'Une partie est ouverte. Rejoins-la.', en: 'A game is open. Join it.' })) + '</p>' +
           '<div class="obn-chips">' + (chips || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
+          '<p class="obn-hint">' + escHtml(rulesSummary(orbit, game)) + '</p>' +
           '<div class="obn-row">' +
             (mine
               ? '<button type="button" class="obn-btn ghost" data-act="leave">' +
@@ -1342,7 +1467,7 @@
       }).join('');
 
       var handHtml = (hand || []).map(function (card) {
-        var ok = hints && myTurn && canPlayCard(card, mePlayer);
+        var ok = hints && myTurn && canPlayCard(card, mePlayer, game);
         return cardHtml(card, {
           act: mine && myTurn ? 'select' : '',
           playable: ok,
@@ -1367,10 +1492,10 @@
           '<div class="obn-row"><button type="button" class="obn-btn ghost" data-act="throw">' +
           escHtml(pick({ fr: 'Annuler', en: 'Cancel' })) + '</button></div>';
       } else if (myTurn && pickTarget) {
-        actions = '<p class="obn-hint">' + escHtml(pick({
-          fr: 'Choisis un joueur à attaquer.',
-          en: 'Pick a player to attack.'
-        })) + '</p>' +
+        actions = '<div class="obn-aim" role="status">' + escHtml(pick({
+          fr: 'Attaque : passe sur un joueur, puis clique-le pour lancer ' + cardInfo(selectedCard).name + '.',
+          en: 'Attack: hover a player, then click them to play ' + cardInfo(selectedCard).name + '.'
+        })) + '</div>' +
           '<div class="obn-row"><button type="button" class="obn-btn ghost" data-act="throw">' +
           escHtml(pick({ fr: 'Jeter', en: 'Discard' })) + '</button></div>';
       } else if (myTurn) {
@@ -1390,7 +1515,7 @@
         }) + '</div>';
       }
 
-      return '<div class="obn-table">' +
+      return '<div class="obn-table' + (pickTarget && myTurn ? ' obn-table--aim' : '') + '">' +
         '<div class="obn-arena obn-arena--' + Math.max(1, others.length) + '">' +
           '<div class="obn-opps">' + (oppHtml || '') + '</div>' +
           '<div class="obn-felt">' +
@@ -1556,7 +1681,13 @@
         '.obn-seat--tr{top:.45rem;right:18%}',
         '.obn-seat--turn{outline:2px solid #fbbf24}',
         '.obn-seat--me{background:#1b4668;width:min(22rem,100%)}',
-        '.obn-seat--pick{cursor:pointer;outline:2px dashed #fbbf24}',
+        '.obn-seat--pick{cursor:pointer;outline:3px solid #fbbf24;box-shadow:0 0 0 4px rgba(251,191,36,.28);animation:obn-aim 1.1s ease-in-out infinite}',
+        '.obn-seat--pick:hover,.obn-seat--pick:focus{background:#4a3208;border-color:#fde68a;outline:3px solid #fff7cc;box-shadow:0 0 0 6px rgba(253,230,138,.55),0 0 22px rgba(251,191,36,.7);z-index:5}',
+        '.obn-seat__aim{font-style:normal;color:#111827;background:#fbbf24;border-radius:999px;padding:.05rem .38rem;font-weight:900;font-size:.68rem}',
+        '.obn-table--aim .obn-seat--me{opacity:.72}',
+        '.obn-table--aim .obn-hand{opacity:.78}',
+        '@keyframes obn-aim{0%,100%{box-shadow:0 0 0 3px rgba(251,191,36,.28)}50%{box-shadow:0 0 0 7px rgba(251,191,36,.5)}}',
+        '.obn-aim{padding:.45rem .7rem;border-radius:10px;background:#92400e;color:#fff7cc;font-weight:800;text-align:center}',
         '.obn-seat header{display:flex;gap:.4rem;align-items:baseline;justify-content:space-between}',
         '.obn-seat em{font-style:normal;color:#fbbf24;font-weight:800;font-size:.72rem}',
         '.obn-seat p{margin:.2rem 0 0;opacity:.9}',
@@ -1611,7 +1742,7 @@
         '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
         '.obn-set__opts{display:flex;gap:.35rem}',
         '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.6rem;max-width:8.4rem;padding:.28rem .34rem}.obn-arena--1 .obn-felt{padding-top:7.6rem}.obn-arena--2 .obn-felt{padding-top:7.4rem;padding-left:.5rem;padding-right:.5rem}.obn-tableau .obn-card{--cw:28px;--ch:40px}.obn-seat--me .obn-tableau .obn-card{--cw:34px;--ch:48px}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:100%}}',
-        '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
+        '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card,.obn-seat--pick{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
     }
 
@@ -1660,16 +1791,11 @@
         '</div>' +
         waitBotHtml(resolveChannelName(orbit, buffer) || buffer) +
         '<div class="obn-stage">' + (botOffline ? offlineHtml(presence) : stageHtml(orbit, game, hand)) + '</div>' +
-        modalHtml(orbit);
+        modalHtml(orbit, game);
 
       root.onclick = function (ev) {
         var closer = ev.target.closest('[data-act="modal-close"]');
-        if (closer && (ev.target === closer || closer.classList.contains('obn-modal') || ev.target.closest('.obn-modal__box .obn-btn'))) {
-          modalKind = '';
-          emit();
-          return;
-        }
-        if (ev.target.classList.contains('obn-modal')) {
+        if (closer && (ev.target === closer || ev.target.classList.contains('obn-modal'))) {
           modalKind = '';
           emit();
           return;
@@ -1695,9 +1821,25 @@
           emit();
           return;
         }
-        if (act === 'start' || act === 'join') { sendCmd(orbit, buffer, 'go'); return; }
+        if (act === 'rule-nogr' || act === 'rule-over') {
+          var current = getChannelState(buffer);
+          if (current.phase === 'play') return;
+          var next = shownRules(orbit, current);
+          if (act === 'rule-nogr') next.nogr = !next.nogr;
+          else next.over = !next.over;
+          saveLocalRules(orbit, next);
+          if (current.phase === 'join' && inGame(current, myNick(orbit))) {
+            patchChannel(buffer, { nogr: next.nogr, over: next.over });
+            sendCmd(orbit, buffer, 'rules', rulesArg(next));
+          } else {
+            emit();
+          }
+          return;
+        }
+        if (act === 'start') { sendCmd(orbit, buffer, 'go', rulesArg(localRules(orbit))); return; }
+        if (act === 'join') { sendCmd(orbit, buffer, 'go'); return; }
         if (act === 'go') { sendCmd(orbit, buffer, 'start'); return; }
-        if (act === 'solo') { sendCmd(orbit, buffer, 'solo'); return; }
+        if (act === 'solo') { sendCmd(orbit, buffer, 'solo', rulesArg(localRules(orbit))); return; }
         if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
         if (act === 'select') {
           var card = btn.getAttribute('data-card') || '';
