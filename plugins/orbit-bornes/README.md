@@ -9,7 +9,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 ## Prérequis
 
 - Orbit avec `on('raw')` et **message-tags**
-- Plugin Limnoria **MilleBornes** ≥ 1.3 chargé (`#1000Bornes.chat`)
+- Plugin Limnoria **MilleBornes** ≥ 1.4 chargé (`#1000Bornes.chat`)
 
 ## Installation
 
@@ -23,7 +23,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
   "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=7"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=8"
 ]
 ```
 
@@ -39,8 +39,9 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 | `play` / `throw` / `turn` / `timeout` / `game_end` | temps forts |
 | `block` (privé) | refus de jeu affiché sur la table |
 
-Commandes Orbit : `go`, `start`, `solo`, `rules`, `play`, `throw`, `sync`, `abandon`.
-Les paramètres peuvent enlever le feu vert après une parade, ou laisser gagner en dépassant 1000 km. `go` / `solo` / `rules` envoient `nogr` et/ou `over`.
+Commandes Orbit : `go`, `start`, `solo`, `rules`, `play`, `throw`, `draw`, `drawdisc`, `sync`, `abandon`.
+Les cartes jouées vont sur le tapis du joueur ou de la cible. La défausse ne reçoit que les cartes jetées.
+Les paramètres peuvent enlever le feu vert après une parade, laisser gagner en dépassant 1000 km, ou autoriser la pioche dans la défausse. `go` / `solo` / `rules` envoient `nogr`, `over` et/ou `fromdisc`.
 Si tu es seul, le chrono d’inscription part dès le lancement : personne d’autre = partie contre l’IA, ou bouton **Jouer sans attendre contre IA**.
 Une attaque s’envoie avec la cible : `+name=play` `+arg=RedLight Bob`.
 
