@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 10;
+  var BORNES_VER = 11;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -90,6 +90,8 @@
     var throwMode = false;
     var urgeThrow = false;
     var moveFx = null;
+    var heldDraw = '';
+    var heldHit = null;
 
     function clearChoice() {
       selectedCard = '';
@@ -619,8 +621,46 @@
       return store.hands[normChan(channel)] || [];
     }
 
+    function addedCard(prev, next) {
+      if (!prev || !next || next.length !== prev.length + 1) return '';
+      var bag = prev.slice();
+      var extra = '';
+      var extras = 0;
+      for (var i = 0; i < next.length; i++) {
+        var idx = bag.indexOf(next[i]);
+        if (idx === -1) {
+          extra = next[i];
+          extras++;
+        } else {
+          bag.splice(idx, 1);
+        }
+      }
+      return extras === 1 ? extra : '';
+    }
+
+    function visibleHand(channel) {
+      var cards = getHand(channel).slice();
+      if (!heldDraw) return cards;
+      var idx = cards.lastIndexOf(heldDraw);
+      if (idx >= 0) cards.splice(idx, 1);
+      return cards;
+    }
+
     function setHand(channel, cards) {
-      store.hands[normChan(channel)] = cards;
+      var prev = getHand(channel);
+      var next = cards || [];
+      store.hands[normChan(channel)] = next;
+      var drawn = addedCard(prev, next);
+      if (drawn) {
+        heldDraw = drawn;
+        moveFx = {
+          kind: 'draw',
+          card: drawn,
+          started: Date.now()
+        };
+      } else if (!next.length) {
+        heldDraw = '';
+      }
       emit();
     }
 
@@ -712,6 +752,47 @@
       });
     }
 
+    function noteIncomingAttack(prev, players, ev) {
+      if (ev === 'state_sync' || !prev || prev.phase !== 'play') return;
+      var me = myNick(pluginOrbit);
+      var before = playerOf(prev, me);
+      var after = null;
+      var want = String(me || '').toLowerCase();
+      for (var i = 0; i < (players || []).length; i++) {
+        if (String(players[i].nick || '').toLowerCase() === want) after = players[i];
+      }
+      if (!before || !after) return;
+      var card = '';
+      if (!before.limited && after.limited) card = 'MaxSpeed';
+      else if (HAZARDS[after.status] && after.status !== 'MaxSpeed' && after.status !== before.status) {
+        card = after.status;
+      }
+      if (!card) return;
+      heldHit = {
+        card: card,
+        status: before.status || 'RedLight',
+        limited: !!before.limited
+      };
+      moveFx = {
+        kind: 'hit',
+        card: card,
+        nick: '',
+        act: 'play',
+        target: me,
+        started: Date.now()
+      };
+    }
+
+    function shownGame(game) {
+      if (!heldHit || !game) return game;
+      var me = String(myNick(pluginOrbit) || '').toLowerCase();
+      var players = (game.players || []).map(function (p) {
+        if (String(p.nick || '').toLowerCase() !== me) return p;
+        return Object.assign({}, p, { status: heldHit.status, limited: heldHit.limited });
+      });
+      return Object.assign({}, game, { players: players });
+    }
+
     function applyTable(channel, tags, ev) {
       var prev = getChannelState(channel);
       var mode = tagVal(tags, '+mode') || prev.mode || 'idle';
@@ -720,6 +801,7 @@
       var players = parsePlayers(tags);
       var nicks = players.map(function (p) { return p.nick; });
       if (!nicks.length) nicks = splitList(tagVal(tags, '+nicks'));
+      noteIncomingAttack(prev, players, ev);
       patchChannel(channel, {
         lastEvent: ev,
         mode: mode,
@@ -891,13 +973,43 @@
         case 'play':
         case 'throw':
           clearChoice();
-          moveFx = {
-            card: tagVal(tags, '+card'),
-            nick: tagVal(tags, '+nick'),
-            act: ev,
-            target: tagVal(tags, '+target'),
-            started: Date.now()
-          };
+          var played = tagVal(tags, '+card');
+          var actor = tagVal(tags, '+nick');
+          var victim = tagVal(tags, '+target');
+          var me = myNick(pluginOrbit);
+          var hitMe = ev === 'play' && HAZARDS[played] && victim &&
+            String(victim).toLowerCase() === String(me || '').toLowerCase() &&
+            String(actor || '').toLowerCase() !== String(me || '').toLowerCase();
+          var mine = playerOf(getChannelState(channel), me);
+          var landed = hitMe && mine && (played === 'MaxSpeed' ? mine.limited : mine.status === played);
+          if (landed) {
+            if (!heldHit) {
+              heldHit = {
+                card: played,
+                status: played === 'MaxSpeed' ? (mine.status || 'GreenLight') : 'GreenLight',
+                limited: played === 'MaxSpeed' ? false : !!mine.limited
+              };
+            }
+            if (!(moveFx && moveFx.kind === 'hit' && moveFx.card === played)) {
+              moveFx = {
+                kind: 'hit',
+                card: played,
+                nick: actor,
+                act: ev,
+                target: victim,
+                started: Date.now()
+              };
+            }
+          } else {
+            moveFx = {
+              kind: 'play',
+              card: played,
+              nick: actor,
+              act: ev,
+              target: victim,
+              started: Date.now()
+            };
+          }
           patchChannel(channel, {
             lastEvent: ev,
             last: tagVal(tags, '+card'),
@@ -918,6 +1030,9 @@
           break;
         case 'game_end':
           clearChoice();
+          heldDraw = '';
+          heldHit = null;
+          moveFx = null;
           setHand(channel, []);
           setChannelState(channel, Object.assign(defaultState(), {
             lastEvent: ev,
@@ -1801,7 +1916,13 @@
         '.obn-piles{display:flex;gap:1.1rem;align-items:flex-end;justify-content:center}',
         '.obn-fly{position:absolute;inset:0;pointer-events:none;z-index:35;overflow:hidden}',
         '.obn-fly__card{position:absolute;animation:obn-fly .85s ease forwards}',
-        '.obn-fly__card .obn-card{--cw:56px;--ch:80px}',
+        '.obn-panel .obn-fly__card .obn-card{--cw:56px;--ch:80px}',
+        '.obn-fly--close{display:flex;align-items:center;justify-content:center;background:rgba(2,8,16,.42)}',
+        '.obn-fly__show{display:flex;flex-direction:column;align-items:center;gap:.55rem;animation:obn-closeup 1.2s ease forwards}',
+        '.obn-panel .obn-fly__show .obn-card,.obn-panel--large .obn-fly__show .obn-card{--cw:132px;--ch:188px}',
+        '.obn-fly__label{font-weight:900;color:#fde68a;text-shadow:0 2px 8px rgba(0,0,0,.55)}',
+        '.obn-panel .obn-fly__card--big .obn-card,.obn-panel--large .obn-fly__card--big .obn-card{--cw:92px;--ch:132px}',
+        '@keyframes obn-closeup{0%{opacity:0;transform:scale(.55)}18%{opacity:1;transform:scale(1.04)}32%{transform:scale(1)}100%{opacity:1;transform:scale(1)}}',
         '@keyframes obn-fly{to{transform:translate(var(--dx),var(--dy)) scale(.72);opacity:.2}}',
         '.obn-pile{display:flex;flex-direction:column;align-items:center;gap:.28rem}',
         '.obn-pile__label,.obn-lastnote,.obn-hint,.obn-clockline{margin:0;font-weight:700;text-align:center}',
@@ -1840,7 +1961,7 @@
         '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
         '.obn-set__opts{display:flex;gap:.35rem}',
         '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.6rem;max-width:8.4rem;padding:.28rem .34rem}.obn-arena--1 .obn-felt{padding-top:7.6rem}.obn-arena--2 .obn-felt{padding-top:7.4rem;padding-left:.5rem;padding-right:.5rem}.obn-tableau .obn-card{--cw:28px;--ch:40px}.obn-seat--me .obn-tableau .obn-card{--cw:34px;--ch:48px}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:100%}}',
-        '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card,.obn-seat--pick,.obn-fly__card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
+        '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card,.obn-seat--pick,.obn-fly__card,.obn-fly__show{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
     }
 
@@ -1855,7 +1976,7 @@
         clearShellLayout();
         return;
       }
-      var game = getChannelState(buffer);
+      var game = shownGame(getChannelState(buffer));
       var presence = noteBotPresence(orbit, buffer);
       var botOffline = presence !== 'present';
       if (game.phase === 'idle' && !c.showWhenIdle && !botOffline) {
@@ -1867,7 +1988,7 @@
       root.classList.toggle('obn-panel--large', cardSize(orbit) === 'large');
       root.classList.toggle('obn-panel--offline', botOffline);
       var left = botOffline ? 0 : remainingOf(game);
-      var hand = getHand(buffer);
+      var hand = visibleHand(buffer);
       var badge = botOffline
         ? (presence === 'unknown'
           ? pick({ fr: 'Connexion', en: 'Connecting' })
@@ -2010,47 +2131,97 @@
       return null;
     }
 
+    function finishMoveFx() {
+      var layer = document.querySelector('#obn-dom-panel .obn-fly');
+      if (layer) layer.remove();
+      var released = !!heldDraw || !!heldHit;
+      heldDraw = '';
+      heldHit = null;
+      moveFx = null;
+      if (released) emit();
+    }
+
     function paintMoveFx(root) {
       if (!root || !moveFx || !moveFx.card) return;
       var elapsed = Date.now() - Number(moveFx.started || 0);
-      if (elapsed > 900) {
-        moveFx = null;
+      var closeup = moveFx.kind === 'draw' || moveFx.kind === 'hit';
+      var holdMs = closeup ? 1200 : 0;
+      var slideMs = 850;
+      var total = holdMs + slideMs;
+      if (elapsed > total) {
+        finishMoveFx();
         return;
       }
       var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (reduce) return;
-      var fromEl = String(moveFx.nick || '').toLowerCase() === String(myNick(pluginOrbit) || '').toLowerCase()
-        ? root.querySelector('.obn-hand')
-        : seatByNick(root, moveFx.nick);
-      var toEl = null;
-      if (moveFx.act === 'throw') toEl = root.querySelector('.obn-pile--discard .obn-card');
-      else if (moveFx.target) toEl = seatByNick(root, moveFx.target);
-      else toEl = seatByNick(root, moveFx.nick);
-      if (!fromEl || !toEl) return;
       var old = root.querySelector('.obn-fly');
       if (old) old.remove();
       var layer = document.createElement('div');
-      layer.className = 'obn-fly';
+      layer.className = 'obn-fly' + (closeup && elapsed < holdMs ? ' obn-fly--close' : '');
+      layer.setAttribute('aria-live', 'polite');
+      if (closeup && elapsed < holdMs) {
+        var show = document.createElement('div');
+        show.className = 'obn-fly__show';
+        show.innerHTML = cardHtml(moveFx.card, { hero: true });
+        var label = document.createElement('div');
+        label.className = 'obn-fly__label';
+        label.textContent = moveFx.kind === 'draw'
+          ? pick({ fr: 'Tu pioches', en: 'You draw' })
+          : pick({ fr: 'Attaque reçue', en: 'Attack received' });
+        show.appendChild(label);
+        layer.appendChild(show);
+        root.appendChild(layer);
+        clearTimeout(paintMoveFx._t);
+        paintMoveFx._t = setTimeout(function () {
+          var panel = document.getElementById('obn-dom-panel');
+          if (panel) paintMoveFx(panel);
+        }, Math.max(40, holdMs - elapsed));
+        return;
+      }
+      if (reduce) {
+        finishMoveFx();
+        return;
+      }
+      var fromEl = null;
+      var toEl = null;
+      if (closeup) {
+        fromEl = root;
+        toEl = moveFx.kind === 'draw'
+          ? root.querySelector('.obn-hand')
+          : seatByNick(root, myNick(pluginOrbit));
+      } else {
+        fromEl = String(moveFx.nick || '').toLowerCase() === String(myNick(pluginOrbit) || '').toLowerCase()
+          ? root.querySelector('.obn-hand')
+          : seatByNick(root, moveFx.nick);
+        if (moveFx.act === 'throw') toEl = root.querySelector('.obn-pile--discard .obn-card');
+        else if (moveFx.target) toEl = seatByNick(root, moveFx.target);
+        else toEl = seatByNick(root, moveFx.nick);
+      }
+      if (!fromEl || !toEl) {
+        finishMoveFx();
+        return;
+      }
       var face = document.createElement('div');
-      face.className = 'obn-fly__card';
-      face.innerHTML = cardHtml(moveFx.card);
+      face.className = 'obn-fly__card' + (closeup ? ' obn-fly__card--big' : '');
+      face.innerHTML = cardHtml(moveFx.card, closeup ? { hero: true } : {});
       var rootBox = root.getBoundingClientRect();
-      var from = fromEl.getBoundingClientRect();
+      var from = closeup
+        ? { left: rootBox.left + rootBox.width / 2 - 46, top: rootBox.top + rootBox.height * 0.28, width: 92, height: 132 }
+        : fromEl.getBoundingClientRect();
       var to = toEl.getBoundingClientRect();
-      var left = from.left - rootBox.left + from.width / 2 - 28;
-      var top = from.top - rootBox.top + from.height / 2 - 40;
+      var halfW = closeup ? 46 : 28;
+      var halfH = closeup ? 66 : 40;
+      var left = from.left - rootBox.left + from.width / 2 - halfW;
+      var top = from.top - rootBox.top + from.height / 2 - halfH;
+      var slideElapsed = Math.max(0, elapsed - holdMs);
       face.style.left = Math.round(left) + 'px';
       face.style.top = Math.round(top) + 'px';
-      face.style.setProperty('--dx', Math.round((to.left + to.width / 2) - (rootBox.left + left + 28)) + 'px');
-      face.style.setProperty('--dy', Math.round((to.top + to.height / 2) - (rootBox.top + top + 40)) + 'px');
-      face.style.animationDelay = (-elapsed / 1000) + 's';
+      face.style.setProperty('--dx', Math.round((to.left + to.width / 2) - (rootBox.left + left + halfW)) + 'px');
+      face.style.setProperty('--dy', Math.round((to.top + to.height / 2) - (rootBox.top + top + halfH)) + 'px');
+      face.style.animationDelay = (-slideElapsed / 1000) + 's';
       layer.appendChild(face);
       root.appendChild(layer);
       clearTimeout(paintMoveFx._t);
-      paintMoveFx._t = setTimeout(function () {
-        if (layer.parentNode) layer.remove();
-        moveFx = null;
-      }, Math.max(80, 900 - elapsed));
+      paintMoveFx._t = setTimeout(finishMoveFx, Math.max(80, total - elapsed));
     }
 
     function mountDomPanel(orbit) {
