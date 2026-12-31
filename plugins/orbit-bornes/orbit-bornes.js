@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 16;
+  var BORNES_VER = 17;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -679,11 +679,18 @@
       return '';
     }
 
+    function hasTag(tags, name) {
+      if (!tags) return false;
+      if (Object.prototype.hasOwnProperty.call(tags, name)) return true;
+      var alt = name.charAt(0) === '+' ? name.slice(1) : '+' + name;
+      return Object.prototype.hasOwnProperty.call(tags, alt);
+    }
+
     function splitList(raw) {
       return String(raw || '').split(',').map(function (s) { return s.trim(); }).filter(Boolean);
     }
 
-    function parsePlayers(tags) {
+    function parsePlayers(tags, prevPlayers) {
       var nicks = splitList(tagVal(tags, '+nicks'));
       var counts = String(tagVal(tags, '+counts') || '').split(',');
       var kms = String(tagVal(tags, '+kms') || '').split(',');
@@ -691,15 +698,26 @@
       var lim = String(tagVal(tags, '+lim') || '').split(',');
       var bottes = String(tagVal(tags, '+bottes') || '').split(';');
       var miles = String(tagVal(tags, '+miles') || '').split(';');
+      var keepBottes = !hasTag(tags, '+bottes');
+      var keepMiles = !hasTag(tags, '+miles');
       return nicks.map(function (nick, i) {
+        var before = null;
+        var want = String(nick || '').toLowerCase();
+        (prevPlayers || []).some(function (player) {
+          if (String(player.nick || '').toLowerCase() === want) {
+            before = player;
+            return true;
+          }
+          return false;
+        });
         return {
           nick: nick,
-          count: Number(counts[i]) || 0,
-          km: Number(kms[i]) || 0,
-          status: String(sts[i] || '').trim(),
-          limited: String(lim[i] || '') === '1',
-          bottes: splitList(bottes[i] || ''),
-          miles: splitList(miles[i] || '')
+          count: hasTag(tags, '+counts') ? (Number(counts[i]) || 0) : Number(before && before.count) || 0,
+          km: hasTag(tags, '+kms') ? (Number(kms[i]) || 0) : Number(before && before.km) || 0,
+          status: hasTag(tags, '+sts') ? String(sts[i] || '').trim() : String((before && before.status) || ''),
+          limited: hasTag(tags, '+lim') ? String(lim[i] || '') === '1' : !!(before && before.limited),
+          bottes: keepBottes ? ((before && before.bottes) || []).slice() : splitList(bottes[i] || ''),
+          miles: keepMiles ? ((before && before.miles) || []).slice() : splitList(miles[i] || '')
         };
       });
     }
@@ -862,37 +880,75 @@
       var mode = tagVal(tags, '+mode') || prev.mode || 'idle';
       var left = Number(tagVal(tags, '+left') || 0);
       var phase = mode === 'join' || mode === 'play' ? mode : 'idle';
-      var players = parsePlayers(tags);
+      var players = parsePlayers(tags, prev.players);
       var nicks = players.map(function (p) { return p.nick; });
       if (!nicks.length) nicks = splitList(tagVal(tags, '+nicks'));
       noteIncomingAttack(prev, players, ev);
       notePlacement(prev, tags, ev);
+      var turn = hasTag(tags, '+turn') ? tagVal(tags, '+turn') : (prev.turn || '');
+      var bots = hasTag(tags, '+bots') ? splitList(tagVal(tags, '+bots')) : (prev.bots || []);
       patchChannel(channel, {
         lastEvent: ev,
         mode: mode,
         phase: phase,
         nicks: nicks,
         players: players,
-        turn: tagVal(tags, '+turn'),
-        deck: Number(tagVal(tags, '+deck') || 0),
+        turn: turn,
+        deck: hasTag(tags, '+deck') ? Number(tagVal(tags, '+deck') || 0) : Number(prev.deck || 0),
         n: Number(tagVal(tags, '+n') || nicks.length || 0),
-        left: left,
-        deadline: left > 0 ? Date.now() + left * 1000 : 0,
-        joinOpen: tagVal(tags, '+join') === '1',
+        left: hasTag(tags, '+left') ? left : Number(prev.left || 0),
+        deadline: hasTag(tags, '+left')
+          ? (left > 0 ? Date.now() + left * 1000 : 0)
+          : (prev.deadline || 0),
+        joinOpen: hasTag(tags, '+join') ? tagVal(tags, '+join') === '1' : !!prev.joinOpen,
         starter: tagVal(tags, '+starter') || prev.starter || '',
-        last: tagVal(tags, '+last'),
-        lastNick: tagVal(tags, '+lastnick'),
-        lastAct: tagVal(tags, '+lastact'),
-        target: tagVal(tags, '+target'),
-        bots: splitList(tagVal(tags, '+bots')),
-        nogr: tagVal(tags, '+nogr') === '1',
-        over: tagVal(tags, '+over') === '1',
-        fromdisc: tagVal(tags, '+fromdisc') === '1',
-        discard: tagVal(tags, '+discard'),
-        awaitDraw: tagVal(tags, '+await') === '1',
+        last: hasTag(tags, '+last') ? tagVal(tags, '+last') : (prev.last || ''),
+        lastNick: hasTag(tags, '+lastnick') ? tagVal(tags, '+lastnick') : (prev.lastNick || ''),
+        lastAct: hasTag(tags, '+lastact') ? tagVal(tags, '+lastact') : (prev.lastAct || ''),
+        target: hasTag(tags, '+target') ? tagVal(tags, '+target') : (prev.target || ''),
+        bots: bots,
+        nogr: hasTag(tags, '+nogr') ? tagVal(tags, '+nogr') === '1' : !!prev.nogr,
+        over: hasTag(tags, '+over') ? tagVal(tags, '+over') === '1' : !!prev.over,
+        fromdisc: hasTag(tags, '+fromdisc') ? tagVal(tags, '+fromdisc') === '1' : !!prev.fromdisc,
+        discard: hasTag(tags, '+discard') ? tagVal(tags, '+discard') : (prev.discard || ''),
+        awaitDraw: hasTag(tags, '+await') ? tagVal(tags, '+await') === '1' : !!prev.awaitDraw,
         block: '',
-        toast: phaseToast(phase, tagVal(tags, '+turn'), splitList(tagVal(tags, '+bots')))
+        toast: phaseToast(phase, turn, bots)
       });
+    }
+
+    function applyBoard(channel, tags) {
+      var prev = getChannelState(channel);
+      var players = (prev.players || []).map(function (player) {
+        return Object.assign({}, player, {
+          bottes: (player.bottes || []).slice(),
+          miles: (player.miles || []).slice()
+        });
+      });
+      function paint(nick, miles, bottes) {
+        var want = String(nick || '').toLowerCase();
+        players.forEach(function (player) {
+          if (String(player.nick || '').toLowerCase() !== want) return;
+          if (miles !== null) player.miles = splitList(miles);
+          if (bottes !== null) player.bottes = splitList(bottes);
+        });
+      }
+      var one = tagVal(tags, '+nick');
+      if (one) {
+        paint(
+          one,
+          hasTag(tags, '+miles') ? tagVal(tags, '+miles') : null,
+          hasTag(tags, '+bottes') ? tagVal(tags, '+bottes') : null
+        );
+      } else {
+        var nicks = splitList(tagVal(tags, '+nicks'));
+        var miles = String(tagVal(tags, '+miles') || '').split(';');
+        var bottes = String(tagVal(tags, '+bottes') || '').split(';');
+        nicks.forEach(function (nick, i) {
+          paint(nick, miles[i] || '', bottes[i] || '');
+        });
+      }
+      patchChannel(channel, { lastEvent: 'board', players: players });
     }
 
     function isAiNick(game, nick) {
@@ -1017,6 +1073,9 @@
         case 'table':
         case 'state_sync':
           applyTable(channel, tags, ev);
+          break;
+        case 'board':
+          applyBoard(channel, tags);
           break;
         case 'game_begin':
           clearChoice();

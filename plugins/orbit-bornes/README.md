@@ -23,7 +23,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
   "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=16"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=17"
 ]
 ```
 
@@ -34,7 +34,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 | `+ev` | Rôle |
 |---|---|
 | `game_start` / `join_open` / `join` | inscriptions |
-| `game_begin` / `table` / `state_sync` | compteurs, statuts, bottes, tour, pioche |
+| `game_begin` / `table` / `state_sync` / `board` | compteurs, statuts, bottes, tour, pioche |
 | `hand` (privé) | cartes du joueur (`+chan`, `+cards`) |
 | `play` / `throw` / `turn` / `timeout` / `game_end` | temps forts |
 | `block` (privé) | refus de jeu affiché sur la table |
