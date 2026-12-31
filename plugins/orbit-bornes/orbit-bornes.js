@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 5;
+  var BORNES_VER = 6;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -79,6 +79,13 @@
     var headMenuOpen = false;
     var selectedCard = '';
     var pickTarget = false;
+    var throwMode = false;
+
+    function clearChoice() {
+      selectedCard = '';
+      pickTarget = false;
+      throwMode = false;
+    }
 
     function subscribe(fn) {
       store.listeners.push(fn);
@@ -734,8 +741,7 @@
       var ev = tagVal(tags, EV);
       switch (ev) {
         case 'game_start':
-          selectedCard = '';
-          pickTarget = false;
+          clearChoice();
           patchChannel(channel, Object.assign(defaultState(), {
             phase: 'join',
             mode: 'join',
@@ -770,8 +776,7 @@
           applyTable(channel, tags, ev);
           break;
         case 'game_begin':
-          selectedCard = '';
-          pickTarget = false;
+          clearChoice();
           patchChannel(channel, {
             lastEvent: ev,
             phase: 'play',
@@ -789,8 +794,7 @@
           break;
         case 'play':
         case 'throw':
-          selectedCard = '';
-          pickTarget = false;
+          clearChoice();
           patchChannel(channel, {
             lastEvent: ev,
             last: tagVal(tags, '+card'),
@@ -810,8 +814,7 @@
           });
           break;
         case 'game_end':
-          selectedCard = '';
-          pickTarget = false;
+          clearChoice();
           setHand(channel, []);
           setChannelState(channel, Object.assign(defaultState(), {
             lastEvent: ev,
@@ -1196,8 +1199,8 @@
           '<li><b>Rejoindre</b> — d’autres joueurs peuvent s’inscrire avant la fin du chrono</li>' +
           '<li><b>Jouer sans attendre contre IA</b> — si tu es seul, la partie part tout de suite contre l’IA</li>' +
           '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
-          '<li><b>Jouer</b> — choisis une carte, puis Jouer. Une attaque demande une cible</li>' +
-          '<li><b>Jeter</b> — choisis une carte, puis Jeter</li>' +
+          '<li><b>Jouer</b> — clique une carte classique pour la jouer tout de suite. Une attaque demande ensuite une cible</li>' +
+          '<li><b>Jeter</b> — clique Jeter, puis la carte à défausser</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
           '</ul>';
       } else if (modalKind === 'rules') {
@@ -1356,25 +1359,27 @@
         : '';
 
       var actions = '';
-      if (myTurn && selectedCard) {
-        if (pickTarget) {
-          actions = '<p class="obn-hint">' + escHtml(pick({
-            fr: 'Choisis un joueur à attaquer.',
-            en: 'Pick a player to attack.'
-          })) + '</p>';
-        } else {
-          actions = '<div class="obn-row">' +
-            '<button type="button" class="obn-btn" data-act="play">' +
-              escHtml(pick({ fr: 'Jouer', en: 'Play' })) + '</button>' +
-            '<button type="button" class="obn-btn ghost" data-act="throw">' +
-              escHtml(pick({ fr: 'Jeter', en: 'Discard' })) + '</button>' +
-            '</div>';
-        }
+      if (myTurn && throwMode) {
+        actions = '<p class="obn-hint">' + escHtml(pick({
+          fr: 'Clique la carte à jeter.',
+          en: 'Click the card to discard.'
+        })) + '</p>' +
+          '<div class="obn-row"><button type="button" class="obn-btn ghost" data-act="throw">' +
+          escHtml(pick({ fr: 'Annuler', en: 'Cancel' })) + '</button></div>';
+      } else if (myTurn && pickTarget) {
+        actions = '<p class="obn-hint">' + escHtml(pick({
+          fr: 'Choisis un joueur à attaquer.',
+          en: 'Pick a player to attack.'
+        })) + '</p>' +
+          '<div class="obn-row"><button type="button" class="obn-btn ghost" data-act="throw">' +
+          escHtml(pick({ fr: 'Jeter', en: 'Discard' })) + '</button></div>';
       } else if (myTurn) {
         actions = '<p class="obn-hint">' + escHtml(pick({
-          fr: 'À toi. Choisis une carte, puis joue-la ou jette-la.',
-          en: 'Your turn. Pick a card, then play or discard it.'
-        })) + '</p>';
+          fr: 'À toi. Clique une carte pour la jouer.',
+          en: 'Your turn. Click a card to play it.'
+        })) + '</p>' +
+          '<div class="obn-row"><button type="button" class="obn-btn ghost" data-act="throw">' +
+          escHtml(pick({ fr: 'Jeter', en: 'Discard' })) + '</button></div>';
       }
 
       var meHtml = '';
@@ -1696,28 +1701,46 @@
         if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
         if (act === 'select') {
           var card = btn.getAttribute('data-card') || '';
-          selectedCard = selectedCard === card ? '' : card;
+          if (!card) return;
+          if (throwMode) {
+            sendCmd(orbit, buffer, 'throw', card);
+            clearChoice();
+            return;
+          }
+          if (HAZARDS[card]) {
+            selectedCard = card;
+            pickTarget = true;
+            throwMode = false;
+            emit();
+            return;
+          }
+          sendCmd(orbit, buffer, 'play', card);
+          clearChoice();
+          return;
+        }
+        if (act === 'throw') {
+          if (throwMode) {
+            clearChoice();
+            emit();
+            return;
+          }
+          if (selectedCard && HAZARDS[selectedCard]) {
+            sendCmd(orbit, buffer, 'throw', selectedCard);
+            clearChoice();
+            return;
+          }
+          throwMode = true;
+          selectedCard = '';
           pickTarget = false;
           emit();
           return;
         }
-        if (act === 'throw') {
-          if (selectedCard) sendCmd(orbit, buffer, 'throw', selectedCard);
-          return;
-        }
-        if (act === 'play') {
-          if (!selectedCard) return;
-          if (HAZARDS[selectedCard]) {
-            pickTarget = true;
-            emit();
-            return;
-          }
-          sendCmd(orbit, buffer, 'play', selectedCard);
-          return;
-        }
         if (act === 'target') {
           var nick = btn.getAttribute('data-nick') || '';
-          if (selectedCard && nick) sendCmd(orbit, buffer, 'play', selectedCard + ' ' + nick);
+          if (selectedCard && nick) {
+            sendCmd(orbit, buffer, 'play', selectedCard + ' ' + nick);
+            clearChoice();
+          }
         }
       };
       applyViewMode(orbit, mode);
@@ -1804,8 +1827,7 @@
 
       orbit.on('buffer.active', function () {
         var buf = orbit.state.active();
-        selectedCard = '';
-        pickTarget = false;
+        clearChoice();
         if (isBornesChannel(orbit, buf)) requestSync(orbit, buf);
         syncDom();
       });
