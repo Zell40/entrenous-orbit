@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 11;
+  var BORNES_VER = 12;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -2071,17 +2071,19 @@
             clearChoice();
             return;
           }
+          var gameNow = getChannelState(buffer);
+          var meNow = playerOf(gameNow, myNick(orbit));
+          if (!canPlayCard(card, meNow, gameNow)) {
+            selectedCard = card;
+            pickTarget = false;
+            throwMode = false;
+            urgeThrow = true;
+            emit();
+            return;
+          }
           if (HAZARDS[card]) {
-            var gameNow = getChannelState(buffer);
-            var targets = hazardTargets(card, gameNow, myNick(orbit));
             selectedCard = card;
             throwMode = false;
-            if (!targets.length) {
-              pickTarget = false;
-              urgeThrow = true;
-              emit();
-              return;
-            }
             pickTarget = true;
             urgeThrow = false;
             emit();
@@ -2097,10 +2099,14 @@
             emit();
             return;
           }
-          if (selectedCard && (HAZARDS[selectedCard] || urgeThrow)) {
-            sendCmd(orbit, buffer, 'throw', selectedCard);
-            clearChoice();
-            return;
+          if (selectedCard) {
+            var gameThrow = getChannelState(buffer);
+            var meThrow = playerOf(gameThrow, myNick(orbit));
+            if (urgeThrow || HAZARDS[selectedCard] || !canPlayCard(selectedCard, meThrow, gameThrow)) {
+              sendCmd(orbit, buffer, 'throw', selectedCard);
+              clearChoice();
+              return;
+            }
           }
           throwMode = true;
           selectedCard = '';
