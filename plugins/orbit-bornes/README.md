@@ -23,7 +23,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
   "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=21"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=22"
 ]
 ```
 
@@ -39,8 +39,10 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 | `hand` (privé) | cartes du joueur (`+chan`, `+cards`) |
 | `play` / `throw` / `turn` / `timeout` / `game_end` | temps forts |
 | `block` (privé) | refus de jeu affiché sur la table |
+| `feedback_ok` | bug ou suggestion enregistré (`kind`) |
 
-Commandes Orbit : `go`, `start`, `solo`, `rules`, `play`, `throw`, `draw`, `drawdisc`, `sync`, `abandon`.
+Commandes Orbit : `go`, `start`, `solo`, `rules`, `play`, `throw`, `draw`, `drawdisc`, `sync`, `abandon`, `bug`, `suggestion`.
+💡 propose une amélioration, 🐞 signale un bug. Le texte part dans `+arg`, les images dans `+images`.
 Les cartes jouées vont sur le tapis du joueur ou de la cible. La défausse ne reçoit que les cartes jetées.
 Les paramètres peuvent enlever le feu vert après une parade, laisser gagner en dépassant 1000 km, ou autoriser la pioche dans la défausse. `go` / `solo` / `rules` envoient `nogr`, `over` et/ou `fromdisc`.
 Si tu es seul, le chrono d’inscription part dès le lancement : personne d’autre = partie contre l’IA, ou bouton **Jouer sans attendre contre IA**.

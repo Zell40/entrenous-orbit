@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 21;
+  var BORNES_VER = 22;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -86,6 +86,8 @@
     var chatBadgeArmed = false;
     var modalKind = '';
     var headMenuOpen = false;
+    var feedbackPending = null;
+    var filehostWait = null;
     var selectedCard = '';
     var selectedIndex = -1;
     var pickTarget = false;
@@ -1195,7 +1197,14 @@
               : endToast(tags)
           }));
           break;
+        case 'feedback_ok':
+          applyFeedbackResult(true, tagVal(tags, '+kind') || 'suggestion', 'ok');
+          break;
         case 'cmd_err':
+          if (tagVal(tags, '+name') === 'bug' || tagVal(tags, '+name') === 'suggestion') {
+            applyFeedbackResult(false, tagVal(tags, '+name'), tagVal(tags, '+text') || 'unknown');
+            break;
+          }
           patchChannel(channel, {
             lastEvent: ev,
             toast: pick({ fr: 'Commande inconnue', en: 'Unknown command' })
@@ -1372,6 +1381,10 @@
       return '<div class="obn-head__actions">' +
         '<button type="button" class="obn-head__btn obn-head__desk" data-act="help" title="' +
           escHtml(pick({ fr: 'Aide', en: 'Help' })) + '">?</button>' +
+        '<button type="button" class="obn-head__btn obn-head__desk" data-act="suggest" title="' +
+          escHtml(pick({ fr: 'Proposer une amélioration', en: 'Suggest an improvement' })) + '">💡</button>' +
+        '<button type="button" class="obn-head__btn obn-head__desk" data-act="bug" title="' +
+          escHtml(pick({ fr: 'Signaler un bug', en: 'Report a bug' })) + '">🐞</button>' +
         '<button type="button" class="obn-head__btn obn-head__desk" data-act="rules" title="' +
           escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '">' + iconSvg('rules') + '</button>' +
         '<button type="button" class="obn-head__btn obn-head__desk" data-act="settings" title="' +
@@ -1386,6 +1399,8 @@
         (headMenuOpen
           ? '<div class="obn-head__menu" role="menu">' +
             '<button type="button" role="menuitem" data-act="help">? ' + escHtml(pick({ fr: 'Aide', en: 'Help' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="suggest">💡 ' + escHtml(pick({ fr: 'Proposer une amélioration', en: 'Suggest an improvement' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="bug">🐞 ' + escHtml(pick({ fr: 'Signaler un bug', en: 'Report a bug' })) + '</button>' +
             '<button type="button" role="menuitem" data-act="rules">' + iconSvg('rules') + ' ' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</button>' +
             '<button type="button" role="menuitem" data-act="settings">' + iconSvg('gear') + ' ' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</button>' +
             '<button type="button" role="menuitem" data-act="' + layoutAct + '">' + iconSvg(layoutIcon) + ' ' + escHtml(layoutTitle) + '</button>' +
@@ -1748,6 +1763,7 @@
           '<li><b>Jeter</b> — glisse la carte sur la défausse, ou clique Jeter. Une carte jouée va sur un tapis, pas dans la défausse</li>' +
           '<li><b>Pioche</b> — au début du tour, clique la pioche. Avec l’option, tu peux aussi prendre la défausse</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
+          '<li>💡 propose une amélioration · 🐞 signale un bug. Le message part à l’équipe, pas dans le tchat.</li>' +
           '</ul>';
       } else if (modalKind === 'rules') {
         body = '<h3>' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</h3>' +
@@ -2275,6 +2291,26 @@
         '.obn-drag-ghost{position:fixed;z-index:90;transform:translate(-50%,-60%) scale(1.04);filter:drop-shadow(0 10px 16px rgba(0,0,0,.4))}',
         '.obn-drag-ghost .obn-card{--cw:92px;--ch:132px}',
         '.obn-pile--drop .obn-card,.obn-seat--drop{outline:4px solid #fde68a;box-shadow:0 0 0 5px rgba(253,230,138,.45)}',
+        '#obn-feedback-overlay{position:fixed;inset:0;z-index:420;background:rgba(15,23,42,.48);display:flex;align-items:center;justify-content:center;padding:1rem}',
+        '#obn-feedback-overlay .obn-fb{width:min(34rem,100%);background:#fff;color:#1f2937;border-radius:16px;box-shadow:0 22px 50px rgba(15,23,42,.28);padding:1rem 1.05rem 1.05rem;display:flex;flex-direction:column;gap:.7rem}',
+        '#obn-feedback-overlay .obn-fb__head{display:flex;align-items:center;justify-content:space-between;gap:.6rem}',
+        '#obn-feedback-overlay h3{margin:0;font-size:1.05rem}',
+        '#obn-feedback-overlay .obn-fb__x{border:0;background:transparent;color:#64748b;font-size:1.1rem;cursor:pointer}',
+        '#obn-feedback-overlay .obn-fb__hint,#obn-feedback-overlay .obn-fb__note{margin:0;color:#475569;line-height:1.4;font-size:.86rem}',
+        '#obn-feedback-overlay textarea{width:100%;min-height:7.2rem;resize:vertical;border:1px solid #c4b5fd;border-radius:10px;padding:.65rem .7rem;font:inherit;box-sizing:border-box}',
+        '#obn-feedback-overlay .obn-fb__attach{display:inline-flex;align-items:center;gap:.35rem;color:#5b21b6;font-weight:800;cursor:pointer}',
+        '#obn-feedback-overlay .obn-fb__attach input{display:none}',
+        '#obn-feedback-overlay .obn-fb__attach--off{opacity:.45;pointer-events:none}',
+        '#obn-feedback-overlay .obn-fb-thumbs{display:flex;gap:.4rem;flex-wrap:wrap}',
+        '#obn-feedback-overlay .obn-fb-thumb{position:relative;width:64px;height:64px;border-radius:8px;overflow:hidden;background:#f1f5f9}',
+        '#obn-feedback-overlay .obn-fb-thumb img{width:100%;height:100%;object-fit:cover;display:block}',
+        '#obn-feedback-overlay .obn-fb-thumb button{position:absolute;top:2px;right:2px;border:0;border-radius:999px;width:18px;height:18px;background:#111827;color:#fff;cursor:pointer}',
+        '#obn-feedback-overlay .obn-fb__status{margin:0;font-weight:800;font-size:.84rem}',
+        '#obn-feedback-overlay .obn-fb__status--err{color:#b91c1c}',
+        '#obn-feedback-overlay .obn-fb__status--ok{color:#047857}',
+        '#obn-feedback-overlay form{display:flex;flex-direction:column;gap:.65rem}',
+        '#obn-feedback-overlay .obn-fb__send{border:0;border-radius:999px;background:#7c3aed;color:#fff;font-weight:800;padding:.7rem 1rem;cursor:pointer;width:100%}',
+        '#obn-feedback-overlay .obn-fb__send:disabled{opacity:.6;cursor:default}',
         '.obn-modal{position:absolute;inset:0;background:rgba(2,8,16,.62);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.obn-modal__box{width:min(34rem,100%);background:#102033;border-radius:14px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
         '.obn-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
@@ -2446,6 +2482,410 @@
       };
     }
 
+    function isOrbitAccount(orbit) {
+      try {
+        if (orbit && orbit.state && typeof orbit.state.account === 'function') {
+          var account = String(orbit.state.account() || '').trim();
+          if (account && account !== '0' && account !== '*') return true;
+        }
+        if (orbit && orbit.state && typeof orbit.state.get === 'function') {
+          var st = orbit.state.get();
+          var stored = String((st && st.account) || '').trim();
+          if (stored && stored !== '0' && stored !== '*') return true;
+        }
+      } catch (eAcc) { /* ignore */ }
+      return false;
+    }
+
+    function feedbackOverlay() {
+      return document.getElementById('obn-feedback-overlay');
+    }
+
+    function setFeedbackStatus(text, isErr) {
+      var overlay = feedbackOverlay();
+      var el = overlay && overlay.querySelector('[data-obn-fb-status]');
+      if (!el) return;
+      el.hidden = !text;
+      el.textContent = text || '';
+      el.className = 'obn-fb__status' + (isErr ? ' obn-fb__status--err' : ' obn-fb__status--ok');
+    }
+
+    function closeFeedbackModal() {
+      var overlay = feedbackOverlay();
+      if (!overlay) return;
+      (overlay.__obnFbImages || []).forEach(function (item) {
+        if (item && item.preview) try { URL.revokeObjectURL(item.preview); } catch (eRev) { /* ignore */ }
+      });
+      if (overlay.__obnEsc) document.removeEventListener('keydown', overlay.__obnEsc);
+      overlay.remove();
+    }
+
+    function applyFeedbackResult(ok, kind, code) {
+      if (feedbackPending && feedbackPending.timer) {
+        try { clearTimeout(feedbackPending.timer); } catch (eT) { /* ignore */ }
+      }
+      feedbackPending = null;
+      var msg;
+      if (ok) {
+        msg = kind === 'bug'
+          ? pick({ fr: 'Merci, le bug a bien été signalé.', en: 'Thanks, the bug has been reported.' })
+          : pick({ fr: 'Merci, ta suggestion a bien été enregistrée.', en: 'Thanks, your suggestion has been saved.' });
+        setFeedbackStatus(msg, false);
+        try { if (pluginOrbit) pluginOrbit.notify('1000 Bornes', msg); } catch (eN) { /* ignore */ }
+        setTimeout(closeFeedbackModal, 700);
+        return;
+      }
+      if (code === 'empty') {
+        msg = pick({ fr: 'Écris un message avant d’envoyer.', en: 'Write a message before sending.' });
+      } else if (code === 'unknown') {
+        msg = pick({
+          fr: 'Le bot n’a pas reconnu la commande. Recharge le plugin MilleBornes, puis réessaie.',
+          en: 'The bot did not recognize the command. Reload the MilleBornes plugin, then try again.'
+        });
+      } else {
+        msg = pick({ fr: 'Envoi impossible. Réessaie dans un instant.', en: 'Could not send. Try again in a moment.' });
+      }
+      setFeedbackStatus(msg, true);
+      var sendBtn = feedbackOverlay() && feedbackOverlay().querySelector('[type="submit"]');
+      if (sendBtn) sendBtn.disabled = false;
+    }
+
+    function sendFeedbackCmd(orbit, buffer, kind, text, images) {
+      if (!orbit || !buffer || !kind) return false;
+      if (!botReady(orbit, buffer)) {
+        applyFeedbackResult(false, kind, botPresence(orbit, buffer) === 'unknown' ? 'timeout' : 'offline');
+        setFeedbackStatus(botPresence(orbit, buffer) === 'unknown'
+          ? pick({ fr: 'Recherche du bot 1000 Bornes…', en: 'Looking for the 1000 Bornes bot…' })
+          : pick({ fr: 'Le bot 1000 Bornes est absent du salon.', en: 'The 1000 Bornes bot is offline.' }), true);
+        return false;
+      }
+      var target = resolveChannelName(orbit, buffer) || buffer;
+      var tags = '+kb=v1;+ev=cmd;+name=' + escapeIrcTag(kind) + ';+arg=' + escapeIrcTag(text);
+      if (images) tags += ';+images=' + escapeIrcTag(images);
+      try {
+        if (orbit.irc && orbit.irc.send) {
+          orbit.irc.send('@' + tags + ' TAGMSG ' + target);
+          return true;
+        }
+      } catch (eSend) { /* ignore */ }
+      return false;
+    }
+
+    function guessImageType(file) {
+      var type = String((file && file.type) || '').toLowerCase();
+      if (type.indexOf('image/') === 0) return type;
+      var name = String((file && file.name) || '').toLowerCase();
+      if (/\.png$/i.test(name)) return 'image/png';
+      if (/\.gif$/i.test(name)) return 'image/gif';
+      if (/\.webp$/i.test(name)) return 'image/webp';
+      if (/\.(jpe?g|jfif)$/i.test(name)) return 'image/jpeg';
+      if (/\.(heic|heif)$/i.test(name)) return 'image/heic';
+      return '';
+    }
+
+    function isLikelyImageFile(file) {
+      return !!guessImageType(file) || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(String((file && file.name) || ''));
+    }
+
+    function makeNamedFile(bits, name, type) {
+      try { return new File(bits, name, { type: type }); } catch (eF) {
+        var blob = new Blob(bits, { type: type });
+        try { blob.name = name; } catch (eN) { /* ignore */ }
+        return blob;
+      }
+    }
+
+    function copyPickedFile(file) {
+      var type = guessImageType(file) || 'image/jpeg';
+      var name = String(file.name || '').trim() || 'image.jpg';
+      if (typeof file.arrayBuffer === 'function') {
+        return file.arrayBuffer().then(function (buf) { return makeNamedFile([buf], name, type); });
+      }
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onerror = function () { reject(new Error('read_failed')); };
+        reader.onload = function () { resolve(makeNamedFile([reader.result], name, type)); };
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function transcodeToJpeg(file) {
+      var max = 1920;
+      function fromBitmap(bmp) {
+        var w = bmp.width;
+        var h = bmp.height;
+        if (w > max || h > max) {
+          var scale = Math.min(max / w, max / h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('transcode');
+        ctx.drawImage(bmp, 0, 0, w, h);
+        if (bmp.close) try { bmp.close(); } catch (eC) { /* ignore */ }
+        return new Promise(function (resolve, reject) {
+          canvas.toBlob(function (blob) {
+            if (!blob) { reject(new Error('transcode')); return; }
+            resolve(makeNamedFile([blob], 'image.jpg', 'image/jpeg'));
+          }, 'image/jpeg', 0.85);
+        });
+      }
+      if (typeof createImageBitmap === 'function') return createImageBitmap(file).then(fromBitmap);
+      return Promise.reject(new Error('invalid_type'));
+    }
+
+    function prepareFeedbackImage(file) {
+      return copyPickedFile(file).then(function (copied) {
+        var type = String(copied.type || '').toLowerCase();
+        var ok = type === 'image/jpeg' || type === 'image/png' || type === 'image/gif' || type === 'image/webp';
+        var needsJpeg = !ok || copied.size > 5 * 1024 * 1024;
+        if (!needsJpeg) return copied;
+        return transcodeToJpeg(copied).catch(function () {
+          if (ok) return copied;
+          throw new Error('invalid_type');
+        });
+      });
+    }
+
+    function requestFilehostToken(orbit) {
+      return new Promise(function (resolve, reject) {
+        if (filehostWait && filehostWait.cancel) filehostWait.cancel();
+        var done = false;
+        var unsub = null;
+        var timer = setTimeout(function () { finish(new Error('timeout')); }, 10000);
+        function finish(err, token) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          filehostWait = null;
+          if (unsub) try { unsub(); } catch (eUn) { /* ignore */ }
+          if (err) reject(err);
+          else resolve(token);
+        }
+        try {
+          unsub = orbit.on('raw', function (msg) {
+            if (String(msg.command || '').toUpperCase() !== 'NOTICE') return;
+            var text = String((msg.params && msg.params[1]) || (msg.args && msg.args[1]) || msg.trailing || '');
+            if (/must be logged in|Identifie-toi|not (logged|identif|authentic)/i.test(text)
+                && /FILEHOST|file hosting|fichiers/i.test(text)) {
+              finish(new Error('not_identified'));
+              return;
+            }
+            var tok = text.match(/[?&]token=([A-Za-z0-9._\-]+)/);
+            if (tok) finish(null, tok[1]);
+          });
+        } catch (eOn) {
+          finish(eOn);
+          return;
+        }
+        filehostWait = { cancel: function () { finish(new Error('cancelled')); } };
+        try { orbit.irc.send('FILEHOST'); } catch (eSend) { finish(eSend); }
+      });
+    }
+
+    function uploadFeedbackImage(orbit, file) {
+      var underApp = typeof location !== 'undefined' && String(location.pathname || '').indexOf('/app') === 0;
+      var path = underApp ? '/app/upload' : '/upload';
+      return requestFilehostToken(orbit).then(function (token) {
+        var fd = new FormData();
+        fd.append('file', file, String((file && file.name) || 'image.jpg'));
+        fd.append('ttl_hours', '24');
+        return fetch(path + '?token=' + encodeURIComponent(token), { method: 'POST', body: fd }).then(function (res) {
+          if (!res.ok) throw new Error('http_' + res.status);
+          return res.json();
+        }).then(function (data) {
+          if (!data || !data.url) throw new Error('no_url');
+          return data.url;
+        });
+      });
+    }
+
+    function renderFbThumbs(overlay) {
+      var host = overlay && overlay.querySelector('[data-obn-fb-thumbs]');
+      if (!host) return;
+      var list = overlay.__obnFbImages || [];
+      host.innerHTML = list.map(function (item, i) {
+        var src = escHtml(item.preview || item.url || '');
+        return '<div class="obn-fb-thumb">' + (src ? '<img src="' + src + '" alt="">' : '') +
+          '<button type="button" data-act="fb-img-del" data-i="' + i + '" aria-label="' +
+          escHtml(pick({ fr: 'Retirer', en: 'Remove' })) + '">×</button></div>';
+      }).join('');
+      var attach = overlay.querySelector('[data-act="fb-attach"]');
+      if (attach) attach.classList.toggle('obn-fb__attach--off', list.length >= 3);
+      var input = overlay.querySelector('[data-obn-fb-file]');
+      if (input) input.disabled = list.length >= 3;
+    }
+
+    function addFeedbackImage(orbit, overlay, file) {
+      var list = overlay.__obnFbImages || [];
+      if (list.length >= 3) {
+        setFeedbackStatus(pick({ fr: 'Maximum 3 images.', en: 'Maximum 3 images.' }), true);
+        return;
+      }
+      if (!isLikelyImageFile(file)) {
+        setFeedbackStatus(pick({ fr: 'Seules les images sont acceptées.', en: 'Only images are accepted.' }), true);
+        return;
+      }
+      if (file.size > 16 * 1024 * 1024) {
+        setFeedbackStatus(pick({ fr: 'Image trop lourde (16 Mo max).', en: 'Image too large (16 MB max).' }), true);
+        return;
+      }
+      if (!isOrbitAccount(orbit)) {
+        setFeedbackStatus(pick({
+          fr: 'Connecte-toi avec ton compte pour joindre une image.',
+          en: 'Sign in with your account to attach an image.'
+        }), true);
+        return;
+      }
+      var item = { preview: '', url: '', uploading: true };
+      try { item.preview = URL.createObjectURL(file); } catch (ePrev) { /* ignore */ }
+      list.push(item);
+      overlay.__obnFbImages = list;
+      renderFbThumbs(overlay);
+      setFeedbackStatus(pick({ fr: 'Envoi de l’image…', en: 'Uploading image…' }), false);
+      prepareFeedbackImage(file).then(function (ready) {
+        if (ready.size > 16 * 1024 * 1024) throw new Error('too_large');
+        return uploadFeedbackImage(orbit, ready);
+      }).then(function (url) {
+        item.url = url;
+        item.uploading = false;
+        renderFbThumbs(overlay);
+        setFeedbackStatus('', false);
+      }).catch(function (err) {
+        var msg = String((err && err.message) || err || '').toLowerCase();
+        var idx = list.indexOf(item);
+        if (idx >= 0) list.splice(idx, 1);
+        if (item.preview) try { URL.revokeObjectURL(item.preview); } catch (eR) { /* ignore */ }
+        renderFbThumbs(overlay);
+        if (msg === 'not_identified') {
+          setFeedbackStatus(pick({
+            fr: 'Connecte-toi avec ton compte pour joindre une image.',
+            en: 'Sign in with your account to attach an image.'
+          }), true);
+        } else if (msg.indexOf('too_large') >= 0 || msg.indexOf('413') >= 0) {
+          setFeedbackStatus(pick({ fr: 'Image trop lourde (16 Mo max).', en: 'Image too large (16 MB max).' }), true);
+        } else {
+          setFeedbackStatus(pick({ fr: 'Impossible d’envoyer l’image.', en: 'Could not upload the image.' }), true);
+        }
+      });
+    }
+
+    function openFeedbackModal(orbit, buffer, kind) {
+      kind = kind === 'bug' ? 'bug' : 'suggestion';
+      if (!orbit || !buffer) return;
+      closeFeedbackModal();
+      var title = kind === 'bug'
+        ? pick({ fr: 'Signaler un bug', en: 'Report a bug' })
+        : pick({ fr: 'Proposer une amélioration', en: 'Suggest an improvement' });
+      var hint = kind === 'bug'
+        ? pick({
+          fr: 'Décris ce qui ne va pas (quand, où, ce que tu attendais). L’équipe le reçoit sans passer par le tchat.',
+          en: 'Describe what went wrong (when, where, what you expected). The team receives it without going through chat.'
+        })
+        : pick({
+          fr: 'Une idée, un avis, une amélioration… Ton message est envoyé à l’équipe.',
+          en: 'An idea, some feedback, an improvement… Your message goes to the team.'
+        });
+      var placeholder = kind === 'bug'
+        ? pick({ fr: 'Ex. : le tableau live ne se met pas à jour…', en: 'E.g. the live board does not update…' })
+        : pick({ fr: 'Ex. : afficher le score près de la main…', en: 'E.g. show the score next to the hand…' });
+      var canAttach = isOrbitAccount(orbit);
+      var overlay = document.createElement('div');
+      overlay.id = 'obn-feedback-overlay';
+      overlay.__obnFbImages = [];
+      overlay.innerHTML =
+        '<div class="obn-fb" role="dialog" aria-modal="true" aria-label="' + escHtml(title) + '">' +
+          '<div class="obn-fb__head"><h3>' + (kind === 'bug' ? '🐞 ' : '💡 ') + escHtml(title) + '</h3>' +
+          '<button type="button" class="obn-fb__x" data-act="fb-close" aria-label="' +
+            escHtml(pick({ fr: 'Fermer', en: 'Close' })) + '">✕</button></div>' +
+          '<form data-obn-fb>' +
+            '<p class="obn-fb__hint">' + escHtml(hint) + '</p>' +
+            '<textarea name="msg" maxlength="350" rows="5" required placeholder="' + escHtml(placeholder) + '"></textarea>' +
+            (canAttach
+              ? ('<label class="obn-fb__attach" data-act="fb-attach"><input type="file" accept="image/*" data-obn-fb-file>📎 ' +
+                escHtml(pick({ fr: 'Joindre une image', en: 'Attach an image' })) + '</label>' +
+                '<p class="obn-fb__note">' + escHtml(pick({
+                  fr: 'Jusqu’à 3 images (jpg, png, gif, webp). Sur téléphone, préfère une capture d’écran ou une photo enregistrée en JPG.',
+                  en: 'Up to 3 images (jpg, png, gif, webp). On a phone, prefer a screenshot or a JPG photo.'
+                })) + '</p><div class="obn-fb-thumbs" data-obn-fb-thumbs></div>')
+              : ('<p class="obn-fb__note">' + escHtml(pick({
+                fr: 'Pour joindre une capture d’écran, connecte-toi avec ton compte EntreNous.',
+                en: 'To attach a screenshot, sign in with your EntreNous account.'
+              })) + '</p>')) +
+            '<p class="obn-fb__status" data-obn-fb-status hidden></p>' +
+            '<button type="submit" class="obn-fb__send">' + escHtml(pick({ fr: 'Envoyer', en: 'Send' })) + '</button>' +
+          '</form></div>';
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay || (ev.target.closest && ev.target.closest('[data-act="fb-close"]'))) {
+          closeFeedbackModal();
+          return;
+        }
+        var rm = ev.target.closest && ev.target.closest('[data-act="fb-img-del"]');
+        if (!rm) return;
+        var idx = Number(rm.getAttribute('data-i'));
+        var list = overlay.__obnFbImages || [];
+        if (idx >= 0 && idx < list.length) {
+          if (list[idx].preview) try { URL.revokeObjectURL(list[idx].preview); } catch (eRev) { /* ignore */ }
+          list.splice(idx, 1);
+          renderFbThumbs(overlay);
+        }
+      });
+      var fileInput = overlay.querySelector('[data-obn-fb-file]');
+      if (fileInput) {
+        fileInput.addEventListener('change', function () {
+          var file = fileInput.files && fileInput.files[0];
+          if (!file) return;
+          copyPickedFile(file).then(function (copied) {
+            try { fileInput.value = ''; } catch (eClr) { /* ignore */ }
+            addFeedbackImage(orbit, overlay, copied);
+          }).catch(function () {
+            try { fileInput.value = ''; } catch (eClr2) { /* ignore */ }
+            setFeedbackStatus(pick({ fr: 'Impossible de lire l’image.', en: 'Could not read the image.' }), true);
+          });
+        });
+      }
+      overlay.querySelector('form').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var area = overlay.querySelector('textarea');
+        var text = area ? String(area.value || '').trim() : '';
+        if (!text) {
+          setFeedbackStatus(pick({ fr: 'Écris un message avant d’envoyer.', en: 'Write a message before sending.' }), true);
+          return;
+        }
+        var imgs = (overlay.__obnFbImages || []).filter(function (item) { return item && item.url && !item.uploading; });
+        if ((overlay.__obnFbImages || []).some(function (item) { return item && item.uploading; })) {
+          setFeedbackStatus(pick({ fr: 'Attends la fin de l’envoi de l’image…', en: 'Wait until the image upload finishes…' }), true);
+          return;
+        }
+        var btn = overlay.querySelector('[type="submit"]');
+        if (btn) btn.disabled = true;
+        setFeedbackStatus(pick({ fr: 'Envoi…', en: 'Sending…' }), false);
+        if (feedbackPending && feedbackPending.timer) {
+          try { clearTimeout(feedbackPending.timer); } catch (e4) { /* ignore */ }
+        }
+        feedbackPending = {
+          kind: kind,
+          timer: setTimeout(function () { applyFeedbackResult(false, kind, 'timeout'); }, 8000)
+        };
+        var extra = imgs.length ? imgs.map(function (item) { return item.url; }).join(',') : '';
+        if (!sendFeedbackCmd(orbit, buffer, kind, text.slice(0, 350), extra)) {
+          if (feedbackPending && feedbackPending.timer) clearTimeout(feedbackPending.timer);
+          feedbackPending = null;
+          if (btn) btn.disabled = false;
+        }
+      });
+      overlay.__obnEsc = function (ev) {
+        if (ev.key === 'Escape') closeFeedbackModal();
+      };
+      document.addEventListener('keydown', overlay.__obnEsc);
+      document.body.appendChild(overlay);
+      var focus = overlay.querySelector('textarea');
+      if (focus) try { focus.focus(); } catch (eF) { /* ignore */ }
+    }
+
     function renderDomPanel(orbit, root) {
       var buffer = orbit.state.active();
       var on = isBornesChannel(orbit, buffer);
@@ -2517,6 +2957,13 @@
         if (act === 'view-full') { headMenuOpen = false; setViewMode(orbit, VIEW_FULL); return; }
         if (act === 'view-split') { headMenuOpen = false; setViewMode(orbit, VIEW_SPLIT); return; }
         if (act === 'view-chat') { headMenuOpen = false; setViewMode(orbit, VIEW_CHAT); return; }
+        if (act === 'bug' || act === 'suggest') {
+          headMenuOpen = false;
+          modalKind = '';
+          emit();
+          openFeedbackModal(orbit, buffer, act === 'bug' ? 'bug' : 'suggestion');
+          return;
+        }
         if (act === 'help') { headMenuOpen = false; modalKind = 'help'; emit(); return; }
         if (act === 'rules') { headMenuOpen = false; modalKind = 'rules'; emit(); return; }
         if (act === 'settings') { headMenuOpen = false; modalKind = 'settings'; emit(); return; }
