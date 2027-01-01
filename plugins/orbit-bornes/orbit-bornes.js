@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 22;
+  var BORNES_VER = 23;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -2297,8 +2297,8 @@
         '#obn-feedback-overlay h3{margin:0;font-size:1.05rem}',
         '#obn-feedback-overlay .obn-fb__x{border:0;background:transparent;color:#64748b;font-size:1.1rem;cursor:pointer}',
         '#obn-feedback-overlay .obn-fb__hint,#obn-feedback-overlay .obn-fb__note{margin:0;color:#475569;line-height:1.4;font-size:.86rem}',
-        '#obn-feedback-overlay textarea{width:100%;min-height:7.2rem;resize:vertical;border:1px solid #c4b5fd;border-radius:10px;padding:.65rem .7rem;font:inherit;box-sizing:border-box}',
-        '#obn-feedback-overlay .obn-fb__attach{display:inline-flex;align-items:center;gap:.35rem;color:#5b21b6;font-weight:800;cursor:pointer}',
+        '#obn-feedback-overlay textarea{width:100%;min-height:7.2rem;resize:vertical;border:1px solid #67c3d4;border-radius:10px;padding:.65rem .7rem;font:inherit;box-sizing:border-box}',
+        '#obn-feedback-overlay .obn-fb__attach{display:inline-flex;align-items:center;gap:.35rem;color:#0e7490;font-weight:800;cursor:pointer}',
         '#obn-feedback-overlay .obn-fb__attach input{display:none}',
         '#obn-feedback-overlay .obn-fb__attach--off{opacity:.45;pointer-events:none}',
         '#obn-feedback-overlay .obn-fb-thumbs{display:flex;gap:.4rem;flex-wrap:wrap}',
@@ -2309,7 +2309,7 @@
         '#obn-feedback-overlay .obn-fb__status--err{color:#b91c1c}',
         '#obn-feedback-overlay .obn-fb__status--ok{color:#047857}',
         '#obn-feedback-overlay form{display:flex;flex-direction:column;gap:.65rem}',
-        '#obn-feedback-overlay .obn-fb__send{border:0;border-radius:999px;background:#7c3aed;color:#fff;font-weight:800;padding:.7rem 1rem;cursor:pointer;width:100%}',
+        '#obn-feedback-overlay .obn-fb__send{border:0;border-radius:999px;background:#0e7490;color:#fff;font-weight:800;padding:.7rem 1rem;cursor:pointer;width:100%}',
         '#obn-feedback-overlay .obn-fb__send:disabled{opacity:.6;cursor:default}',
         '.obn-modal{position:absolute;inset:0;background:rgba(2,8,16,.62);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.obn-modal__box{width:min(34rem,100%);background:#102033;border-radius:14px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
