@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 23;
+  var BORNES_VER = 24;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1761,7 +1761,7 @@
           '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
           '<li><b>Jouer</b> — clique une carte pour la sélectionner, puis reclique-la pour la jouer. Une attaque se glisse sur le joueur visé, ou se clique puis se pose sur lui</li>' +
           '<li><b>Jeter</b> — glisse la carte sur la défausse, ou clique Jeter. Une carte jouée va sur un tapis, pas dans la défausse</li>' +
-          '<li><b>Pioche</b> — au début du tour, clique la pioche. Avec l’option, tu peux aussi prendre la défausse</li>' +
+          '<li><b>Pioche</b> — au début du tour, la carte du talon arrive toute seule. Si l’option défausse est active et qu’une carte y est posée, choisis le talon ou la défausse</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
           '<li>💡 propose une amélioration · 🐞 signale un bug. Le message part à l’équipe, pas dans le tchat.</li>' +
           '</ul>';
@@ -1779,12 +1779,12 @@
             })) + '</li>' +
           '<li>' + escHtml(shownRules(orbit, game).fromdisc
             ? pick({
-              fr: 'Au début du tour, on pioche dans le talon, ou on prend la carte du dessus de la défausse. Ensuite on joue une carte, ou on en jette une.',
-              en: 'At the start of the turn, draw from the deck or take the top discard. Then play a card, or throw one.'
+              fr: 'Au début du tour, on pioche le talon, sauf si une carte est en défausse : alors on choisit le talon ou cette carte. Ensuite on joue une carte, ou on en jette une.',
+              en: 'At the start of the turn the deck draw is automatic, unless a card is on the discard pile: then choose the deck or that card. Then play a card, or throw one.'
             })
             : pick({
-              fr: 'Au début du tour, on pioche. Ensuite on joue une carte, ou on en jette une. Les cartes jouées restent sur les tapis ; seules les cartes jetées vont à la défausse.',
-              en: 'At the start of the turn you draw. Then play a card, or throw one. Played cards stay on the mats; only thrown cards go to the discard pile.'
+              fr: 'Au début du tour, la pioche du talon est automatique. Ensuite on joue une carte, ou on en jette une. Les cartes jouées restent sur les tapis ; seules les cartes jetées vont à la défausse.',
+              en: 'At the start of the turn the deck draw is automatic. Then play a card, or throw one. Played cards stay on the mats; only thrown cards go to the discard pile.'
             })) + '</li>' +
           '<li>Pour avancer, il faut être en feu vert. On part en feu rouge : il faut d’abord poser un feu vert.</li>' +
           '<li>Feu rouge, accident, crevaison et panne ne visent qu’un joueur déjà en feu vert, et seulement s’il n’a pas la botte correspondante déjà posée.</li>' +
