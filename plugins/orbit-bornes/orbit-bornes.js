@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 26;
+  var BORNES_VER = 27;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -603,6 +603,9 @@
         endWhy: '',
         endOut: '',
         endOutKm: 0,
+        endSecs: 0,
+        endScores: [],
+        playStartedAt: 0,
         bots: [],
         nogr: false,
         over: false,
@@ -1121,6 +1124,7 @@
             phase: 'play',
             mode: 'play',
             n: Number(tagVal(tags, '+players') || getChannelState(channel).n),
+            playStartedAt: Date.now(),
             toast: pick({ fr: 'La partie commence', en: 'Game started' })
           });
           break;
@@ -1202,6 +1206,11 @@
           heldPlace = null;
           moveFx = null;
           setHand(channel, []);
+          var ended = getChannelState(channel);
+          var endSecs = Number(tagVal(tags, '+secs') || 0);
+          if (!endSecs && ended.playStartedAt) {
+            endSecs = Math.max(0, Math.round((Date.now() - ended.playStartedAt) / 1000));
+          }
           setChannelState(channel, Object.assign(defaultState(), {
             lastEvent: ev,
             winner: tagVal(tags, '+winner'),
@@ -1209,6 +1218,8 @@
             endWhy: tagVal(tags, '+why') || (tagVal(tags, '+by') ? 'stop' : ''),
             endOut: tagVal(tags, '+out'),
             endOutKm: Number(tagVal(tags, '+outkm') || 0),
+            endSecs: endSecs,
+            endScores: endScoresFrom(tags, ended),
             toast: tagVal(tags, '+why') === 'reload'
               ? pick({
                 fr: 'Le bot a redémarré. La partie a été interrompue.',
@@ -1260,23 +1271,78 @@
       return pick({ fr: who + ' est éliminé.', en: who + ' is out.' });
     }
 
-    function endLines(game) {
-      var lines = [];
+    function endScoresFrom(tags, prev) {
+      var nicks = splitList(tagVal(tags, '+nicks'));
+      var kms = String(tagVal(tags, '+kms') || '').split(',');
+      var scores = [];
+      if (nicks.length) {
+        scores = nicks.map(function (nick, i) {
+          return { nick: nick, km: Number(kms[i]) || 0, out: false };
+        });
+      } else {
+        scores = ((prev && prev.players) || []).map(function (player) {
+          return { nick: player.nick, km: Number(player.km) || 0, out: false };
+        });
+      }
+      var outNick = tagVal(tags, '+out');
+      if (outNick && !scores.some(function (row) {
+        return String(row.nick || '').toLowerCase() === outNick.toLowerCase();
+      })) {
+        scores.push({ nick: outNick, km: Number(tagVal(tags, '+outkm') || 0), out: true });
+      }
+      scores.sort(function (a, b) { return (b.km || 0) - (a.km || 0); });
+      return scores;
+    }
+
+    function formatSecs(secs) {
+      secs = Math.max(0, Number(secs) || 0);
+      var min = Math.floor(secs / 60);
+      var sec = secs % 60;
+      if (!min) return sec + ' s';
+      return min + ' min ' + sec + ' s';
+    }
+
+    function endReason(game) {
       if (game.endWhy === 'overshoot' && game.endOut) {
-        lines.push(outToast(game.endOut, game.endOutKm, 'overshoot'));
-      } else if (game.endWhy === 'reload') {
-        lines.push(pick({
+        return outToast(game.endOut, game.endOutKm, 'overshoot');
+      }
+      if (game.endWhy === 'reload') {
+        return pick({
           fr: 'Le bot a redémarré. La partie a été interrompue.',
           en: 'The bot restarted. The game was interrupted.'
-        }));
+        });
+      }
+      if (game.endWhy === 'empty') {
+        return pick({ fr: 'Il n’y a plus de cartes.', en: 'There are no cards left.' });
+      }
+      if (game.endWhy === 'stop') {
+        return game.toast || pick({ fr: 'La partie a été arrêtée.', en: 'The game was stopped.' });
       }
       if (game.winner) {
-        lines.push(game.winner + ' ' + pick({ fr: 'gagne', en: 'wins' }) +
-          (game.winKm ? ' · ' + game.winKm + ' km' : ''));
-      } else if (!lines.length) {
-        lines.push(game.toast || pick({ fr: 'Partie terminée', en: 'Game over' }));
+        return pick({
+          fr: game.winner + ' arrive à ' + (game.winKm || 1000) + ' km.',
+          en: game.winner + ' reaches ' + (game.winKm || 1000) + ' km.'
+        });
       }
-      return lines;
+      return pick({ fr: 'Personne n’a gagné.', en: 'Nobody won.' });
+    }
+
+    function endHtml(game) {
+      var scores = (game.endScores || []).map(function (row) {
+        var win = game.winner && String(row.nick || '').toLowerCase() === String(game.winner).toLowerCase();
+        return '<li class="obn-end__row' + (win ? ' obn-end__row--win' : '') + (row.out ? ' obn-end__row--out' : '') + '">' +
+          '<span>' + escHtml(row.nick) + (row.out ? ' · ' + escHtml(pick({ fr: 'éliminé', en: 'out' })) : '') + '</span>' +
+          '<b>' + (row.km || 0) + ' km</b></li>';
+      }).join('');
+      return '<div class="obn-end">' +
+        '<p class="obn-end__kicker">' + escHtml(pick({ fr: 'Fin de partie', en: 'Game over' })) + '</p>' +
+        (game.winner
+          ? '<p class="obn-idle__ask">' + escHtml(game.winner + ' ' + pick({ fr: 'gagne', en: 'wins' })) + '</p>'
+          : '') +
+        '<p class="obn-end__reason">' + escHtml(endReason(game)) + '</p>' +
+        (game.endSecs ? '<p class="obn-end__meta">' + escHtml(pick({ fr: 'Durée', en: 'Duration' })) + ' · ' + escHtml(formatSecs(game.endSecs)) + '</p>' : '') +
+        (scores ? '<ul class="obn-end__scores">' + scores + '</ul>' : '') +
+        '</div>';
     }
 
     function endToast(tags) {
@@ -2028,12 +2094,12 @@
           '<div class="obn-brand"><div class="obn-idle__logo">1000 Bornes</div>' + brandCreditHtml() + '</div>' +
           welcomeCardsHtml() +
           ((game.winner || game.endWhy)
-            ? endLines(game).map(function (line) {
-              return '<p class="obn-idle__ask">' + escHtml(line) + '</p>';
-            }).join('')
+            ? endHtml(game)
             : '<p class="obn-idle__ask">' + escHtml(game.toast || pick({ fr: 'On joue ?', en: 'Shall we play?' })) + '</p>') +
           '<button type="button" class="obn-btn obn-btn--start" data-act="start">' +
-            escHtml(pick({ fr: 'Lancer une partie de 1000 Bornes', en: 'Start a 1000 Bornes game' })) +
+            escHtml((game.winner || game.endWhy)
+              ? pick({ fr: 'On recommence une partie ?', en: 'Shall we play again?' })
+              : pick({ fr: 'Lancer une partie de 1000 Bornes', en: 'Start a 1000 Bornes game' })) +
           '</button></div>';
       }
 
@@ -2278,6 +2344,14 @@
         '.obn-idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.8rem;padding:1.2rem;text-align:center}',
         '.obn-idle__logo{font-size:clamp(2rem,7vw,3.6rem);font-weight:900;letter-spacing:.04em;color:#fbbf24;text-shadow:3px 3px 0 #082f49}',
         '.obn-idle__ask{margin:0;font-size:clamp(1.2rem,3vw,1.8rem);font-weight:900;color:#fde68a}',
+        '.obn-end{display:flex;flex-direction:column;align-items:center;gap:.45rem;width:min(26rem,100%)}',
+        '.obn-end__kicker{margin:0;font-size:.78rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#fbbf24}',
+        '.obn-end__reason,.obn-end__meta{margin:0;font-weight:800;color:#f8fafc}',
+        '.obn-end__meta{opacity:.86;font-size:.92rem}',
+        '.obn-end__scores{list-style:none;margin:.2rem 0 0;padding:0;width:100%;display:flex;flex-direction:column;gap:.28rem}',
+        '.obn-end__row{display:flex;justify-content:space-between;gap:.8rem;padding:.38rem .7rem;border-radius:10px;background:rgba(255,255,255,.08);font-weight:800}',
+        '.obn-end__row--win{background:rgba(251,191,36,.2);color:#fde68a}',
+        '.obn-end__row--out{opacity:.78}',
         '.obn-brand{display:flex;align-items:center;justify-content:center;gap:.55rem .7rem;flex-wrap:wrap}',
         '.obn-by{display:inline-flex;align-items:center;gap:.28rem;color:#dbeafe;font-size:.78rem;font-weight:700}',
         '.obn-by__logo{display:inline-flex;align-items:center;gap:.22rem;background:#fff;border-radius:999px;padding:.16rem .38rem .16rem .22rem}',

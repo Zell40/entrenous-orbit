@@ -23,7 +23,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
   "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=26"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=27"
 ]
 ```
 
@@ -37,7 +37,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 | `game_begin` / `table` / `state_sync` / `board` | compteurs, statuts, bottes, tour, pioche |
 | `game_end` `why=reload` | le bot a redémarré, la partie est interrompue |
 | `hand` (privé) | cartes du joueur (`+chan`, `+cards`) |
-| `play` / `throw` / `turn` / `timeout` / `out` / `game_end` | temps forts. `why=overshoot` indique un dépassement de 1000 km |
+| `play` / `throw` / `turn` / `timeout` / `out` / `game_end` | temps forts. `game_end` affiche le gagnant, la durée et les compteurs. `why=overshoot` indique un dépassement de 1000 km |
 | `block` (privé) | refus de jeu affiché sur la table |
 | `feedback_ok` | bug ou suggestion enregistré (`kind`) |
 
