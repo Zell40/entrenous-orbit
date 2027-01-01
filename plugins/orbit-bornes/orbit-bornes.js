@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 27;
+  var BORNES_VER = 28;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -96,6 +96,7 @@
     var dragCard = null;
     var suppressClick = false;
     var moveFx = null;
+    var fxQueue = [];
     var heldDraw = '';
     var heldHit = null;
     var heldPlace = null;
@@ -665,27 +666,14 @@
       store.hands[normChan(channel)] = next;
       var drawn = addedCard(prev, next);
       if (drawn) {
-        if (!(moveFx && moveFx.kind === 'draw' && moveFx.card === drawn)) {
-          heldDraw = drawn;
-          moveFx = {
-            kind: 'draw',
-            card: drawn,
-            started: Date.now()
-          };
-        } else {
-          heldDraw = drawn;
-        }
+        heldDraw = drawn;
+        queueFx({ kind: 'draw', card: drawn, started: Date.now() });
       } else if (!next.length) {
         heldDraw = '';
       } else if (heldDraw && next.indexOf(heldDraw) === -1) {
         heldDraw = '';
-      } else if (heldDraw && next.indexOf(heldDraw) >= 0 &&
-          !(moveFx && moveFx.kind === 'draw' && moveFx.card === heldDraw)) {
-        moveFx = {
-          kind: 'draw',
-          card: heldDraw,
-          started: Date.now()
-        };
+      } else if (heldDraw && next.indexOf(heldDraw) >= 0) {
+        queueFx({ kind: 'draw', card: heldDraw, started: Date.now() });
       }
       emit();
     }
@@ -817,14 +805,14 @@
         status: before.status || 'RedLight',
         limited: !!before.limited
       };
-      moveFx = {
+      queueFx({
         kind: 'hit',
         card: card,
         nick: '',
         act: 'play',
         target: me,
         started: Date.now()
-      };
+      });
     }
 
     function notePlacement(prev, tags, ev) {
@@ -854,15 +842,14 @@
           });
         })
       };
-      if (moveFx && ((moveFx.kind === 'hit' && moveFx.card === card) || moveFx.kind === 'draw')) return;
-      moveFx = {
+      queueFx({
         kind: act === 'throw' ? 'throw' : 'play',
         card: card,
         nick: nick,
         act: act,
         target: target,
         started: Date.now()
-      };
+      });
     }
 
     function shownGame(game) {
@@ -1063,6 +1050,9 @@
       switch (ev) {
         case 'game_start':
           clearChoice();
+          moveFx = null;
+          fxQueue = [];
+          heldDraw = '';
           patchChannel(channel, Object.assign(defaultState(), {
             phase: 'join',
             mode: 'join',
@@ -1155,25 +1145,23 @@
                 limited: played === 'MaxSpeed' ? false : !!mine.limited
               };
             }
-            if (!(moveFx && moveFx.kind === 'hit' && moveFx.card === played)) {
-              moveFx = {
-                kind: 'hit',
-                card: played,
-                nick: actor,
-                act: ev,
-                target: victim,
-                started: Date.now()
-              };
-            }
-          } else if (!(moveFx && moveFx.card === played && (moveFx.kind === 'play' || moveFx.kind === 'throw'))) {
-            moveFx = {
+            queueFx({
+              kind: 'hit',
+              card: played,
+              nick: actor,
+              act: ev,
+              target: victim,
+              started: Date.now()
+            });
+          } else {
+            queueFx({
               kind: ev === 'throw' ? 'throw' : 'play',
               card: played,
               nick: actor,
               act: ev,
               target: victim,
               started: Date.now()
-            };
+            });
           }
           patchChannel(channel, {
             lastEvent: ev,
@@ -1205,6 +1193,7 @@
           heldHit = null;
           heldPlace = null;
           moveFx = null;
+          fxQueue = [];
           setHand(channel, []);
           var ended = getChannelState(channel);
           var endSecs = Number(tagVal(tags, '+secs') || 0);
@@ -1377,13 +1366,11 @@
         var drawnCard = tagVal(tags, '+card');
         if (drawnCard) {
           heldDraw = drawnCard;
-          if (!(moveFx && moveFx.kind === 'draw' && moveFx.card === drawnCard)) {
-            moveFx = {
-              kind: 'draw',
-              card: drawnCard,
-              started: Date.now()
-            };
-          }
+          queueFx({
+            kind: 'draw',
+            card: drawnCard,
+            started: Date.now()
+          });
           emit();
         }
         return;
@@ -3300,15 +3287,38 @@
       return null;
     }
 
+    function sameFx(a, b) {
+      if (!a || !b || a.kind !== b.kind || a.card !== b.card) return false;
+      if (a.kind === 'draw' || a.kind === 'hit') return true;
+      return String(a.nick || '') === String(b.nick || '');
+    }
+
+    function queueFx(fx) {
+      if (!fx || !fx.card) return;
+      if (sameFx(moveFx, fx)) return;
+      if (fxQueue.some(function (item) { return sameFx(item, fx); })) return;
+      fx.started = fx.started || Date.now();
+      if (!moveFx) {
+        moveFx = fx;
+        return;
+      }
+      fxQueue.push(fx);
+    }
+
     function finishMoveFx() {
       var layer = document.querySelector('#obn-dom-panel .obn-fly');
       if (layer) layer.remove();
-      var released = !!heldDraw || !!heldHit || !!heldPlace;
-      heldDraw = '';
-      heldHit = null;
-      heldPlace = null;
+      var finished = moveFx;
       moveFx = null;
-      if (released) emit();
+      if (finished && finished.kind === 'draw') heldDraw = '';
+      if (finished && finished.kind === 'hit') heldHit = null;
+      if (finished && (finished.kind === 'play' || finished.kind === 'throw')) heldPlace = null;
+      if (fxQueue.length) {
+        moveFx = fxQueue.shift();
+        moveFx.started = Date.now();
+        if (moveFx.kind === 'draw') heldDraw = moveFx.card;
+      }
+      emit();
     }
 
     function paintMoveFx(root) {
