@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 18;
+  var BORNES_VER = 19;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -77,6 +77,7 @@
     var store = { byChannel: {}, hands: {}, rev: 0, listeners: [] };
     var botPresenceAt = Object.create(null);
     var syncAt = Object.create(null);
+    var syncWait = Object.create(null);
     var pendingCmd = Object.create(null);
     var pendingShowTimers = Object.create(null);
     var pendingGiveUpTimers = Object.create(null);
@@ -1074,7 +1075,25 @@
           break;
         case 'table':
         case 'state_sync':
-          applyTable(channel, tags, ev);
+          markSyncDone(channel);
+          if (ev === 'state_sync') {
+            var before = getChannelState(channel);
+            var nextMode = tagVal(tags, '+mode') || 'idle';
+            applyTable(channel, tags, ev);
+            if (nextMode !== 'play' && nextMode !== 'join') {
+              setHand(channel, []);
+              if (before.phase === 'play' || before.phase === 'join') {
+                patchChannel(channel, {
+                  toast: pick({
+                    fr: 'La partie a été interrompue. L’état a été remis à zéro.',
+                    en: 'The game was interrupted. The table was reset.'
+                  })
+                });
+              }
+            }
+          } else {
+            applyTable(channel, tags, ev);
+          }
           break;
         case 'board':
           applyBoard(channel, tags);
@@ -1166,7 +1185,12 @@
             winner: tagVal(tags, '+winner'),
             winKm: Number(tagVal(tags, '+km') || 0),
             endWhy: tagVal(tags, '+why') || (tagVal(tags, '+by') ? 'stop' : ''),
-            toast: endToast(tags)
+            toast: tagVal(tags, '+why') === 'reload'
+              ? pick({
+                fr: 'Le bot a redémarré. La partie a été interrompue.',
+                en: 'The bot restarted. The game was interrupted.'
+              })
+              : endToast(tags)
           }));
           break;
         case 'cmd_err':
@@ -1295,7 +1319,29 @@
       var now = Date.now();
       if (syncAt[key] && now - syncAt[key] < 2500) return;
       syncAt[key] = now;
+      syncWait[key] = now;
       sendCmd(orbit, buffer, 'sync');
+      setTimeout(function () {
+        if (syncWait[key] !== now) return;
+        delete syncWait[key];
+        if (!botReady(orbit, buffer)) return;
+        patchChannel(buffer, {
+          toast: pick({
+            fr: 'Le bot n’a pas renvoyé l’état de la partie.',
+            en: 'The bot did not send the game state back.'
+          })
+        });
+      }, 4000);
+    }
+
+    function markSyncDone(channel) {
+      var key = normChan(channel);
+      delete syncWait[key];
+    }
+
+    function recoverGame(orbit, buffer) {
+      if (!buffer || !isBornesChannel(orbit, buffer)) return;
+      requestSync(orbit, buffer);
     }
 
     function phaseBadge(game) {
@@ -2462,7 +2508,10 @@
         if (cmd === 'JOIN' || cmd === 'PART' || cmd === 'QUIT' || cmd === 'KICK'
             || cmd === 'NICK' || cmd === '353' || cmd === '366') {
           syncDom();
-          setTimeout(syncDom, 0);
+          setTimeout(function () {
+            syncDom();
+            recoverGame(orbit, orbit.state.active());
+          }, 0);
           return;
         }
         if (cmd !== 'TAGMSG') return;
@@ -2482,11 +2531,21 @@
       orbit.on('buffer.active', function () {
         var buf = orbit.state.active();
         clearChoice();
-        if (isBornesChannel(orbit, buf)) requestSync(orbit, buf);
+        recoverGame(orbit, buf);
         syncDom();
       });
-      orbit.on('connected', syncDom);
+      orbit.on('connected', function () {
+        syncDom();
+        recoverGame(orbit, orbit.state.active());
+      });
       orbit.on('status', syncDom);
+      setTimeout(function () {
+        syncDom();
+        recoverGame(orbit, orbit.state.active());
+      }, 0);
+      setTimeout(function () {
+        recoverGame(orbit, orbit.state.active());
+      }, 900);
       setInterval(function () {
         var buf = orbit.state.active();
         if (!buf || !isBornesChannel(orbit, buf)) return;
@@ -2494,6 +2553,7 @@
         var presence = botPresence(orbit, buf);
         if (botPresenceAt[key] !== presence) {
           syncDom();
+          if (presence === 'present') recoverGame(orbit, buf);
           return;
         }
         var root = document.getElementById('obn-dom-panel');
