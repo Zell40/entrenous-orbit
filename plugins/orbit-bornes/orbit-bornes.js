@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 25;
+  var BORNES_VER = 26;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -601,6 +601,8 @@
         winKm: 0,
         block: '',
         endWhy: '',
+        endOut: '',
+        endOutKm: 0,
         bots: [],
         nogr: false,
         over: false,
@@ -674,6 +676,13 @@
         heldDraw = '';
       } else if (heldDraw && next.indexOf(heldDraw) === -1) {
         heldDraw = '';
+      } else if (heldDraw && next.indexOf(heldDraw) >= 0 &&
+          !(moveFx && moveFx.kind === 'draw' && moveFx.card === heldDraw)) {
+        moveFx = {
+          kind: 'draw',
+          card: heldDraw,
+          started: Date.now()
+        };
       }
       emit();
     }
@@ -842,7 +851,7 @@
           });
         })
       };
-      if (moveFx && moveFx.kind === 'hit' && moveFx.card === card) return;
+      if (moveFx && ((moveFx.kind === 'hit' && moveFx.card === card) || moveFx.kind === 'draw')) return;
       moveFx = {
         kind: act === 'throw' ? 'throw' : 'play',
         card: card,
@@ -885,6 +894,9 @@
     function applyTable(channel, tags, ev) {
       var prev = getChannelState(channel);
       var mode = tagVal(tags, '+mode') || prev.mode || 'idle';
+      if (ev === 'table' && mode !== 'play' && mode !== 'join' && prev.lastEvent === 'game_end') {
+        return;
+      }
       var left = Number(tagVal(tags, '+left') || 0);
       var phase = mode === 'join' || mode === 'play' ? mode : 'idle';
       var players = parsePlayers(tags, prev.players);
@@ -1177,6 +1189,12 @@
             })
           });
           break;
+        case 'out':
+          patchChannel(channel, {
+            lastEvent: ev,
+            toast: outToast(tagVal(tags, '+nick'), Number(tagVal(tags, '+km') || 0), tagVal(tags, '+why'))
+          });
+          break;
         case 'game_end':
           clearChoice();
           heldDraw = '';
@@ -1189,6 +1207,8 @@
             winner: tagVal(tags, '+winner'),
             winKm: Number(tagVal(tags, '+km') || 0),
             endWhy: tagVal(tags, '+why') || (tagVal(tags, '+by') ? 'stop' : ''),
+            endOut: tagVal(tags, '+out'),
+            endOutKm: Number(tagVal(tags, '+outkm') || 0),
             toast: tagVal(tags, '+why') === 'reload'
               ? pick({
                 fr: 'Le bot a redémarré. La partie a été interrompue.',
@@ -1229,7 +1249,43 @@
       return text;
     }
 
+    function outToast(nick, km, why) {
+      var who = nick || pick({ fr: 'Un joueur', en: 'A player' });
+      if (why === 'overshoot') {
+        return pick({
+          fr: who + ' a dépassé 1000 bornes' + (km ? ' (' + km + ' km)' : '') + ' et est éliminé.',
+          en: who + ' went over 1000 miles' + (km ? ' (' + km + ' km)' : '') + ' and is out.'
+        });
+      }
+      return pick({ fr: who + ' est éliminé.', en: who + ' is out.' });
+    }
+
+    function endLines(game) {
+      var lines = [];
+      if (game.endWhy === 'overshoot' && game.endOut) {
+        lines.push(outToast(game.endOut, game.endOutKm, 'overshoot'));
+      } else if (game.endWhy === 'reload') {
+        lines.push(pick({
+          fr: 'Le bot a redémarré. La partie a été interrompue.',
+          en: 'The bot restarted. The game was interrupted.'
+        }));
+      }
+      if (game.winner) {
+        lines.push(game.winner + ' ' + pick({ fr: 'gagne', en: 'wins' }) +
+          (game.winKm ? ' · ' + game.winKm + ' km' : ''));
+      } else if (!lines.length) {
+        lines.push(game.toast || pick({ fr: 'Partie terminée', en: 'Game over' }));
+      }
+      return lines;
+    }
+
     function endToast(tags) {
+      if (tagVal(tags, '+why') === 'overshoot' && tagVal(tags, '+out')) {
+        var line = outToast(tagVal(tags, '+out'), Number(tagVal(tags, '+outkm') || 0), 'overshoot');
+        var winner = tagVal(tags, '+winner');
+        if (winner) line += ' ' + winner + pick({ fr: ' gagne', en: ' wins' });
+        return line;
+      }
       var winner = tagVal(tags, '+winner');
       if (winner) return pick({ fr: winner + ' gagne', en: winner + ' wins' });
       if (tagVal(tags, '+why') === 'need2') {
@@ -1971,10 +2027,10 @@
         return '<div class="obn-idle">' +
           '<div class="obn-brand"><div class="obn-idle__logo">1000 Bornes</div>' + brandCreditHtml() + '</div>' +
           welcomeCardsHtml() +
-          (game.winner
-            ? '<p class="obn-idle__ask">' + escHtml(game.winner) + ' ' +
-              escHtml(pick({ fr: 'gagne', en: 'wins' })) +
-              (game.winKm ? ' · ' + game.winKm + ' km' : '') + '</p>'
+          ((game.winner || game.endWhy)
+            ? endLines(game).map(function (line) {
+              return '<p class="obn-idle__ask">' + escHtml(line) + '</p>';
+            }).join('')
             : '<p class="obn-idle__ask">' + escHtml(game.toast || pick({ fr: 'On joue ?', en: 'Shall we play?' })) + '</p>') +
           '<button type="button" class="obn-btn obn-btn--start" data-act="start">' +
             escHtml(pick({ fr: 'Lancer une partie de 1000 Bornes', en: 'Start a 1000 Bornes game' })) +
@@ -2092,7 +2148,7 @@
           : pick({
             fr: selectedIndex >= 0
               ? 'Carte sélectionnée. Clique-la encore pour la jouer, ou glisse-la.'
-              : 'À toi. Clique une carte, ou glisse une attaque sur un joueur et une carte sur la défausse.',
+              : 'À toi. Clique une carte, glisse les points sur ton jeu, une attaque sur un joueur, ou une carte sur la défausse.',
             en: selectedIndex >= 0
               ? 'Card selected. Click it again to play it, or drag it.'
               : 'Your turn. Click a card, or drag an attack onto a player and a card onto the discard pile.'
@@ -2269,15 +2325,15 @@
         '.obn-table{flex:1;display:flex;flex-direction:column;min-height:0;gap:.2rem;padding:.35rem .45rem .45rem}',
         '.obn-arena{position:relative;flex:1 1 auto;min-height:0;overflow:hidden}',
         '.obn-opps{position:absolute;inset:0;z-index:3;pointer-events:none}',
-        '.obn-seat{background:rgba(8,32,51,.88);border:1px solid rgba(255,255,255,.14);border-radius:10px;padding:.26rem .36rem;pointer-events:auto}',
-        '.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{position:absolute;min-width:7.4rem;max-width:12.2rem}',
+        '.obn-seat{background:rgba(8,32,51,.88);border:1px solid rgba(255,255,255,.14);border-radius:12px;padding:.42rem .55rem .48rem;pointer-events:auto}',
+        '.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{position:absolute;min-width:9.2rem;max-width:15rem}',
         '.obn-seat--top{top:.45rem;left:50%;transform:translateX(-50%)}',
         '.obn-seat--left{left:.45rem;top:46%;transform:translateY(-50%)}',
         '.obn-seat--right{right:.45rem;top:46%;transform:translateY(-50%)}',
         '.obn-seat--tl{top:.45rem;left:18%}',
         '.obn-seat--tr{top:.45rem;right:18%}',
         '.obn-seat--turn{outline:2px solid #fbbf24}',
-        '.obn-seat--me{background:#1b4668;width:max-content;max-width:min(22rem,100%)}',
+        '.obn-seat--me{background:#1b4668;width:max-content;min-width:min(22rem,100%);max-width:min(32rem,100%);padding:.55rem .7rem .62rem}',
         '.obn-seat--pick{cursor:pointer;outline:3px solid #fbbf24;box-shadow:0 0 0 4px rgba(251,191,36,.28);animation:obn-aim 1.1s ease-in-out infinite}',
         '.obn-seat--pick:hover,.obn-seat--pick:focus{background:#4a3208;border-color:#fde68a;outline:3px solid #fff7cc;box-shadow:0 0 0 6px rgba(253,230,138,.55),0 0 22px rgba(251,191,36,.7);z-index:5}',
         '.obn-seat__aim{font-style:normal;color:#111827;background:#fbbf24;border-radius:999px;padding:.05rem .38rem;font-weight:900;font-size:.68rem}',
@@ -2285,24 +2341,29 @@
         '.obn-table--aim .obn-hand{opacity:.78}',
         '@keyframes obn-aim{0%,100%{box-shadow:0 0 0 3px rgba(251,191,36,.28)}50%{box-shadow:0 0 0 7px rgba(251,191,36,.5)}}',
         '.obn-aim{padding:.45rem .7rem;border-radius:10px;background:#92400e;color:#fff7cc;font-weight:800;text-align:center}',
-        '.obn-seat header{display:flex;gap:.32rem;align-items:baseline;justify-content:space-between}',
-        '.obn-seat strong{font-size:.82rem}',
-        '.obn-seat header span{font-size:.7rem}',
-        '.obn-seat em{font-style:normal;color:#fbbf24;font-weight:800;font-size:.66rem}',
-        '.obn-seat p{margin:.08rem 0 0;opacity:.9;font-size:.74rem}',
-        '.obn-meter{position:relative;height:.78rem;margin-top:.14rem;border-radius:999px;background:#082033;overflow:hidden}',
+        '.obn-seat header{display:flex;gap:.4rem;align-items:baseline;justify-content:space-between}',
+        '.obn-seat strong{font-size:.95rem}',
+        '.obn-seat header span{font-size:.78rem}',
+        '.obn-seat em{font-style:normal;color:#fbbf24;font-weight:800;font-size:.74rem}',
+        '.obn-seat p{margin:.12rem 0 0;opacity:.9;font-size:.84rem}',
+        '.obn-seat--me strong{font-size:1.08rem}',
+        '.obn-seat--me header span{font-size:.86rem}',
+        '.obn-seat--me p{font-size:.95rem}',
+        '.obn-meter{position:relative;height:.95rem;margin-top:.22rem;border-radius:999px;background:#082033;overflow:hidden}',
         '.obn-meter span{display:block;height:100%;background:linear-gradient(90deg,#22c55e,#fbbf24)}',
-        '.obn-meter b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.6rem}',
-        '.obn-tableau{display:flex;flex-wrap:wrap;gap:.14rem;margin-top:.16rem;align-items:flex-end}',
-        '.obn-tableau__pile{display:flex;flex-direction:column;align-items:center;gap:.04rem}',
-        '.obn-tableau__pile small{font-size:.46rem;font-weight:800;opacity:.75;letter-spacing:.03em}',
-        '.obn-panel .obn-tableau .obn-card,.obn-panel--large .obn-tableau .obn-card{--cw:28px;--ch:40px;border-width:1px;border-radius:5px;padding:.04rem;box-shadow:0 2px 6px rgba(0,0,0,.28)}',
+        '.obn-meter b{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:.7rem}',
+        '.obn-seat--me .obn-meter{height:1.15rem}',
+        '.obn-seat--me .obn-meter b{font-size:.8rem}',
+        '.obn-tableau{display:flex;flex-wrap:wrap;gap:.22rem;margin-top:.28rem;align-items:flex-end}',
+        '.obn-tableau__pile{display:flex;flex-direction:column;align-items:center;gap:.06rem}',
+        '.obn-tableau__pile small{font-size:.58rem;font-weight:800;opacity:.75;letter-spacing:.03em}',
+        '.obn-panel .obn-tableau .obn-card,.obn-panel--large .obn-tableau .obn-card{--cw:40px;--ch:56px;border-width:1px;border-radius:6px;padding:.04rem;box-shadow:0 2px 6px rgba(0,0,0,.28)}',
         '.obn-tableau .obn-card__banner,.obn-tableau .obn-card__name{display:none}',
-        '.obn-panel .obn-seat--me .obn-tableau .obn-card,.obn-panel--large .obn-seat--me .obn-tableau .obn-card{--cw:30px;--ch:42px}',
+        '.obn-panel .obn-seat--me .obn-tableau .obn-card,.obn-panel--large .obn-seat--me .obn-tableau .obn-card{--cw:52px;--ch:74px}',
         '.obn-felt{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;padding:.6rem;box-sizing:border-box}',
-        '.obn-arena--1 .obn-felt{padding-top:7.1rem}',
-        '.obn-arena--2 .obn-felt,.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-left:9rem;padding-right:9rem}',
-        '.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-top:6.8rem}',
+        '.obn-arena--1 .obn-felt{padding-top:8.4rem}',
+        '.obn-arena--2 .obn-felt,.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-left:10.6rem;padding-right:10.6rem}',
+        '.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-top:8.2rem}',
         '.obn-piles{display:flex;gap:1.1rem;align-items:flex-end;justify-content:center}',
         '.obn-fly{position:absolute;inset:0;pointer-events:none;z-index:35;overflow:hidden}',
         '.obn-fly__card{position:absolute;animation:obn-fly .85s ease forwards}',
@@ -2312,7 +2373,7 @@
         '.obn-panel .obn-fly__show .obn-card,.obn-panel--large .obn-fly__show .obn-card{--cw:132px;--ch:188px}',
         '.obn-fly__label{font-weight:900;color:#fde68a;text-shadow:0 2px 8px rgba(0,0,0,.55)}',
         '.obn-panel .obn-fly__card--big .obn-card,.obn-panel--large .obn-fly__card--big .obn-card{--cw:92px;--ch:132px}',
-        '@keyframes obn-closeup{0%{opacity:0;transform:scale(.55)}18%{opacity:1;transform:scale(1.04)}32%{transform:scale(1)}100%{opacity:1;transform:scale(1)}}',
+        '@keyframes obn-closeup{0%{opacity:0;transform:scale(.55)}14%{opacity:1;transform:scale(1.04)}24%{transform:scale(1)}100%{opacity:1;transform:scale(1)}}',
         '@keyframes obn-fly{to{transform:translate(var(--dx),var(--dy)) scale(.72);opacity:.2}}',
         '.obn-pile{display:flex;flex-direction:column;align-items:center;gap:.28rem}',
         '.obn-pile--draw .obn-pile__label{color:#fde68a;opacity:1}',
@@ -2377,7 +2438,7 @@
         '.obn-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
         '.obn-set__row{display:flex;justify-content:space-between;gap:.6rem;align-items:center;margin:.4rem 0}',
         '.obn-set__opts{display:flex;gap:.35rem}',
-        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.2rem;max-width:8rem;padding:.2rem .26rem}.obn-arena--1 .obn-felt{padding-top:6.4rem}.obn-arena--2 .obn-felt{padding-top:6.2rem;padding-left:.5rem;padding-right:.5rem}.obn-panel .obn-tableau .obn-card,.obn-panel--large .obn-tableau .obn-card{--cw:24px;--ch:34px}.obn-panel .obn-seat--me .obn-tableau .obn-card,.obn-panel--large .obn-seat--me .obn-tableau .obn-card{--cw:26px;--ch:36px}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:max-content;max-width:100%}}',
+        '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.2rem;max-width:8rem;padding:.2rem .26rem}.obn-arena--1 .obn-felt{padding-top:6.4rem}.obn-arena--2 .obn-felt{padding-top:6.2rem;padding-left:.5rem;padding-right:.5rem}.obn-panel .obn-tableau .obn-card,.obn-panel--large .obn-tableau .obn-card{--cw:32px;--ch:46px}.obn-panel .obn-seat--me .obn-tableau .obn-card,.obn-panel--large .obn-seat--me .obn-tableau .obn-card{--cw:40px;--ch:56px}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:max-content;max-width:100%}}',
         '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card,.obn-seat--pick,.obn-fly__card,.obn-fly__show,.obn-pile--draw .obn-card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
     }
@@ -2403,9 +2464,12 @@
       var seats = root.querySelectorAll('.obn-seat[data-nick]');
       for (var i = 0; i < seats.length; i++) {
         var seat = seats[i];
-        if (seat.classList.contains('obn-seat--me')) continue;
         if (hitBox(seat, x, y)) {
-          return { kind: 'seat', nick: seat.getAttribute('data-nick') || '', el: seat };
+          return {
+            kind: seat.classList.contains('obn-seat--me') ? 'me' : 'seat',
+            nick: seat.getAttribute('data-nick') || '',
+            el: seat
+          };
         }
       }
       return null;
@@ -2413,9 +2477,15 @@
 
     function paintDropHints(root, card) {
       var game = getChannelState(orbitBuffer(root));
-      var targets = HAZARDS[card] ? hazardTargets(card, game, myNick(pluginOrbit)) : [];
+      var me = myNick(pluginOrbit);
+      var mePlayer = playerOf(game, me);
+      var targets = HAZARDS[card] ? hazardTargets(card, game, me) : [];
+      var mineOk = !HAZARDS[card] && canPlayCard(card, mePlayer, game);
       root.querySelectorAll('.obn-seat[data-nick]').forEach(function (seat) {
-        if (seat.classList.contains('obn-seat--me')) return;
+        if (seat.classList.contains('obn-seat--me')) {
+          seat.classList.toggle('obn-seat--drop', mineOk);
+          return;
+        }
         var nick = String(seat.getAttribute('data-nick') || '').toLowerCase();
         var ok = targets.some(function (p) { return String(p.nick || '').toLowerCase() === nick; });
         seat.classList.toggle('obn-seat--drop', ok);
@@ -2435,11 +2505,27 @@
         clearChoice();
         return;
       }
+      if (spot.kind === 'me') {
+        var ownGame = getChannelState(buffer);
+        var ownPlayer = playerOf(ownGame, myNick(orbit));
+        if (HAZARDS[card] || !canPlayCard(card, ownPlayer, ownGame)) {
+          patchChannel(buffer, {
+            toast: pick({
+              fr: 'Cette carte ne peut pas aller sur ton jeu.',
+              en: 'This card cannot go on your board.'
+            })
+          });
+          return;
+        }
+        sendCmd(orbit, buffer, 'play', card);
+        clearChoice();
+        return;
+      }
       if (spot.kind !== 'seat' || !HAZARDS[card]) {
         patchChannel(buffer, {
           toast: pick({
-            fr: 'Glisse une attaque sur un joueur, ou une carte sur la défausse.',
-            en: 'Drag an attack onto a player, or a card onto the discard pile.'
+            fr: 'Glisse les points sur ton jeu, une attaque sur un joueur, ou une carte sur la défausse.',
+            en: 'Drag miles onto your board, an attack onto a player, or a card onto the discard pile.'
           })
         });
         return;
@@ -3155,7 +3241,7 @@
       if (!root || !moveFx || !moveFx.card) return;
       var elapsed = Date.now() - Number(moveFx.started || 0);
       var closeup = moveFx.kind === 'draw' || moveFx.kind === 'hit' || moveFx.kind === 'play' || moveFx.kind === 'throw';
-      var holdMs = closeup ? 1200 : 0;
+      var holdMs = closeup ? 2000 : 0;
       var slideMs = 850;
       var total = holdMs + slideMs;
       if (elapsed > total) {
