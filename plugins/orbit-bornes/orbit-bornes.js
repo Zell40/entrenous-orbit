@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 24;
+  var BORNES_VER = 25;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1412,132 +1412,185 @@
       return '<svg viewBox="0 0 100 140" aria-hidden="true">' + inner + '</svg>';
     }
 
-    function cardCorners(text, fill) {
-      var safe = escHtml(text);
-      return '<text x="7" y="13" fill="' + fill + '" font-size="10" font-weight="800">' + safe + '</text>' +
-        '<g transform="rotate(180 50 128)"><text x="7" y="13" fill="' + fill + '" font-size="10" font-weight="800">' + safe + '</text></g>';
+    function cardFont() {
+      return 'font-family="Arial Black, Impact, sans-serif"';
     }
 
     function cardTitles(top, fill) {
       var safe = escHtml(top);
-      return '<text x="50" y="14" text-anchor="middle" fill="' + fill + '" font-size="7.2" font-weight="800">' + safe + '</text>' +
-        '<g transform="rotate(180 50 128)"><text x="50" y="14" text-anchor="middle" fill="' + fill + '" font-size="7.2" font-weight="800">' + safe + '</text></g>';
+      var size = safe.length > 14 ? '5.4' : '6.6';
+      return '<text x="50" y="12" text-anchor="middle" fill="' + fill + '" font-size="' + size + '" font-weight="800" ' + cardFont() + '>' + safe + '</text>' +
+        '<g transform="rotate(180 50 70)"><text x="50" y="12" text-anchor="middle" fill="' + fill + '" font-size="' + size + '" font-weight="800" ' + cardFont() + '>' + safe + '</text></g>';
     }
 
-    function mileBeast(id) {
+    function roadCar(fill, x, y, scale) {
+      return '<g transform="translate(' + x + ' ' + y + ') scale(' + scale + ')">' +
+        '<path d="M10 12 H36 L32 4 H16 Z" fill="#e0f2fe" stroke="#0f172a" stroke-width="1"/>' +
+        '<path d="M4 12 H42 V20 H4 Z" fill="' + fill + '" stroke="#0f172a" stroke-width="1"/>' +
+        '<circle cx="13" cy="21" r="3.4" fill="#111827"/>' +
+        '<circle cx="33" cy="21" r="3.4" fill="#111827"/>' +
+        '<circle cx="13" cy="21" r="1.3" fill="#e5e7eb"/>' +
+        '<circle cx="33" cy="21" r="1.3" fill="#e5e7eb"/>' +
+        '</g>';
+    }
+
+    function mileVehicle(id) {
       if (id === '25') {
-        return '<g transform="translate(0 -2)">' +
-          '<ellipse cx="44" cy="36" rx="18" ry="12" fill="#e0b15a" stroke="#8a5a28" stroke-width="1.5"/>' +
-          '<path d="M32 32 Q44 18 58 32" fill="none" stroke="#8a5a28" stroke-width="2"/>' +
-          '<path d="M60 34 Q70 28 72 36" fill="none" stroke="#8a5a28" stroke-width="2"/>' +
-          '<circle cx="72" cy="32" r="4.5" fill="#f6e2b8" stroke="#8a5a28" stroke-width="1.2"/>' +
-          '<path d="M26 44 H64" stroke="#8a5a28" stroke-width="2.2"/>' +
+        return '<g transform="translate(24 34)">' +
+          '<circle cx="10" cy="22" r="7" fill="none" stroke="#1d4ed8" stroke-width="2.4"/>' +
+          '<circle cx="34" cy="22" r="7" fill="none" stroke="#1d4ed8" stroke-width="2.4"/>' +
+          '<path d="M10 22 L20 10 H30 L34 22 M20 10 L16 4 H24" fill="none" stroke="#1e3a8a" stroke-width="2.2"/>' +
           '</g>';
       }
       if (id === '50') {
-        return '<ellipse cx="48" cy="36" rx="20" ry="13" fill="#3f8f46" stroke="#1f4d24" stroke-width="1.5"/>' +
-          '<circle cx="68" cy="32" r="6" fill="#2f6d36"/>' +
-          '<circle cx="70" cy="31" r="1.3" fill="#fff"/>' +
-          '<path d="M32 44 H44 M52 44 H64" stroke="#1f4d24" stroke-width="2.4"/>' +
-          '<path d="M36 28 H60" stroke="#d9f99d" stroke-width="1.5"/>';
+        return roadCar('#dc2626', 24, 32, 1.15);
       }
       if (id === '75') {
-        return '<ellipse cx="48" cy="36" rx="16" ry="9" fill="#f2c14e"/>' +
-          '<path d="M40 34 Q28 22 22 34 Q34 36 40 34" fill="#e8b43a"/>' +
-          '<path d="M62 32 L78 24 L68 38 Z" fill="#e07a2f"/>' +
-          '<circle cx="58" cy="32" r="1.8" fill="#1f2937"/>' +
-          '<path d="M46 44 L42 50 M54 44 L58 50" stroke="#a16207" stroke-width="1.6"/>';
+        return '<g transform="translate(20 30)">' +
+          '<rect x="4" y="8" width="46" height="16" rx="3" fill="#111827"/>' +
+          '<rect x="10" y="2" width="22" height="10" rx="2" fill="#e5e7eb"/>' +
+          '<circle cx="14" cy="26" r="4" fill="#111827"/>' +
+          '<circle cx="40" cy="26" r="4" fill="#111827"/>' +
+          '</g>';
       }
       if (id === '100') {
-        return '<path d="M26 38 H74 L68 26 H36 Z" fill="#dbeafe" stroke="#1d4ed8" stroke-width="1.2"/>' +
-          '<path d="M22 38 H78 V48 H22 Z" fill="#2563eb"/>' +
-          '<circle cx="36" cy="50" r="5" fill="#111"/>' +
-          '<circle cx="64" cy="50" r="5" fill="#111"/>' +
-          '<circle cx="36" cy="50" r="2" fill="#e5e7eb"/>' +
-          '<circle cx="64" cy="50" r="2" fill="#e5e7eb"/>';
+        return roadCar('#1d4ed8', 22, 30, 1.25);
       }
-      return '<path d="M18 38 H68 L80 30 H60 L50 18 H42 L38 30 H26 Z" fill="#ef4444"/>' +
-        '<path d="M36 38 L28 50 H44 Z" fill="#b91c1c"/>' +
-        '<path d="M58 30 H74" stroke="#fecaca" stroke-width="2"/>' +
-        '<circle cx="70" cy="32" r="2.2" fill="#fff"/>';
+      return '<g transform="translate(18 28)">' +
+        '<path d="M6 18 H52 L46 8 H18 Z" fill="#fecaca" stroke="#7f1d1d" stroke-width="1"/>' +
+        '<path d="M2 18 H58 V26 H2 Z" fill="#dc2626"/>' +
+        '<path d="M48 10 L62 6 L56 16 Z" fill="#991b1b"/>' +
+        '<circle cx="14" cy="28" r="4.2" fill="#111827"/>' +
+        '<circle cx="44" cy="28" r="4.2" fill="#111827"/>' +
+        '</g>';
+    }
+
+    function mileScene(id) {
+      var pal = {
+        '25': { sky: '#dbeafe', hill: '#86efac', road: '#78716c', ink: '#1d4ed8' },
+        '50': { sky: '#fee2e2', hill: '#fde68a', road: '#57534e', ink: '#dc2626' },
+        '75': { sky: '#f3f4f6', hill: '#bef264', road: '#44403c', ink: '#111827' },
+        '100': { sky: '#dbeafe', hill: '#93c5fd', road: '#334155', ink: '#1d4ed8' },
+        '200': { sky: '#fef3c7', hill: '#fda4af', road: '#1f2937', ink: '#1d4ed8' }
+      }[id] || { sky: '#e5e7eb', hill: '#86efac', road: '#44403c', ink: '#111827' };
+      return '<rect width="100" height="70" fill="' + pal.sky + '"/>' +
+        '<circle cx="82" cy="16" r="7" fill="#fde68a"/>' +
+        '<ellipse cx="16" cy="48" rx="28" ry="16" fill="' + pal.hill + '"/>' +
+        '<ellipse cx="86" cy="50" rx="30" ry="18" fill="' + pal.hill + '"/>' +
+        '<rect y="52" width="100" height="18" fill="' + pal.road + '"/>' +
+        '<path d="M6 61 H94" stroke="#f8fafc" stroke-width="1.6" stroke-dasharray="7 5"/>' +
+        mileVehicle(id) +
+        '<text x="6" y="12" fill="' + pal.ink + '" font-size="8" font-weight="800" ' + cardFont() + '>' + escHtml(id) + '</text>';
+    }
+
+    function mileNumber(id) {
+      if (id === '100') {
+        return '<text x="40" y="118" text-anchor="middle" font-size="42" font-weight="800" ' + cardFont() + '>' +
+          '<tspan fill="#dc2626">1</tspan><tspan fill="#1d4ed8">00</tspan></text>' +
+          '<text x="80" y="116" fill="#1d4ed8" font-size="9" font-weight="800" ' + cardFont() + '>km</text>';
+      }
+      if (id === '200') {
+        return '<text x="40" y="118" text-anchor="middle" font-size="42" font-weight="800" ' + cardFont() + '>' +
+          '<tspan fill="#1d4ed8">2</tspan><tspan fill="#dc2626">00</tspan></text>' +
+          '<text x="80" y="116" fill="#dc2626" font-size="9" font-weight="800" ' + cardFont() + '>km</text>';
+      }
+      var ink = id === '25' ? '#1d4ed8' : (id === '75' ? '#111827' : '#dc2626');
+      return '<text x="40" y="118" text-anchor="middle" fill="' + ink + '" font-size="46" font-weight="800" ' + cardFont() + '>' + escHtml(id) + '</text>' +
+        '<text x="78" y="116" fill="' + ink + '" font-size="9" font-weight="800" ' + cardFont() + '>km</text>';
     }
 
     function lightFace(go) {
-      var lamp = go ? '#16a34a' : '#dc2626';
-      var word = go ? 'ROULEZ' : 'STOP';
       var ink = go ? '#15803d' : '#b91c1c';
-      return cardTitles(word, ink) +
-        '<circle cx="28" cy="62" r="16" fill="' + lamp + '"/>' +
-        '<text x="28" y="66" text-anchor="middle" fill="#fff" font-size="8" font-weight="800">' + (go ? 'GO' : 'STOP') + '</text>' +
-        '<rect x="58" y="38" width="18" height="48" rx="6" fill="#1f2937"/>' +
-        '<circle cx="67" cy="50" r="5" fill="' + (go ? '#3f1d1d' : '#ef4444') + '"/>' +
-        '<circle cx="67" cy="62" r="5" fill="#854d0e"/>' +
-        '<circle cx="67" cy="74" r="5" fill="' + (go ? '#22c55e' : '#14532d') + '"/>';
+      var title = go ? 'FEU VERT' : 'FEU ROUGE';
+      var disc = go ? '#16a34a' : '#dc2626';
+      return cardTitles(title, ink) +
+        '<circle cx="32" cy="70" r="20" fill="' + disc + '"/>' +
+        '<text x="32" y="74" text-anchor="middle" fill="#fff" font-size="7.5" font-weight="800" ' + cardFont() + '>' + (go ? 'GO' : 'STOP') + '</text>' +
+        '<rect x="62" y="32" width="22" height="62" rx="7" fill="#1f2937"/>' +
+        '<circle cx="73" cy="46" r="6.5" fill="' + (go ? '#450a0a' : '#ef4444') + '"/>' +
+        '<circle cx="73" cy="63" r="6.5" fill="#a16207"/>' +
+        '<circle cx="73" cy="80" r="6.5" fill="' + (go ? '#22c55e' : '#14532d') + '"/>' +
+        '<rect x="70" y="94" width="6" height="10" fill="#374151"/>';
     }
 
     function limitFace(end) {
-      return cardTitles(end ? 'FIN DE LIMITE' : 'LIMITE 50', end ? '#15803d' : '#b91c1c') +
-        '<circle cx="50" cy="72" r="26" fill="#fff" stroke="' + (end ? '#94a3b8' : '#dc2626') + '" stroke-width="6"/>' +
-        '<text x="50" y="80" text-anchor="middle" fill="#111" font-size="22" font-weight="800">50</text>' +
-        (end ? '<path d="M28 96 L72 48" stroke="#111" stroke-width="5"/>' : '');
+      var ink = end ? '#15803d' : '#b91c1c';
+      return cardTitles(end ? 'FIN DE LIMITE' : 'LIMITE DE VITESSE', ink) +
+        '<rect x="16" y="22" width="30" height="14" rx="2" fill="' + (end ? '#86efac' : '#fecaca') + '"/>' +
+        '<rect x="54" y="22" width="30" height="14" rx="2" fill="' + (end ? '#bbf7d0' : '#bfdbfe') + '"/>' +
+        '<circle cx="50" cy="72" r="26" fill="#fff" stroke="' + (end ? '#64748b' : '#dc2626') + '" stroke-width="6"/>' +
+        '<text x="50" y="80" text-anchor="middle" fill="#111827" font-size="22" font-weight="800" ' + cardFont() + '>50</text>' +
+        (end ? '<path d="M30 92 L70 52" stroke="#111827" stroke-width="4.5"/>' : '');
     }
 
     function pumpFace(kind) {
-      var ink = kind === 'OutGas' ? '#b91c1c' : (kind === 'Tank' ? '#1d4ed8' : '#15803d');
-      var title = kind === 'OutGas' ? 'PANNE D’ESSENCE' : (kind === 'Tank' ? 'CITERNE' : 'ESSENCE');
-      var tilt = kind === 'OutGas' ? ' transform="rotate(-18 50 74)"' : '';
-      return (kind === 'Tank' ? '' : cardTitles(title, ink)) +
-        '<g' + tilt + '>' +
-        '<rect x="34" y="46" width="28" height="42" rx="4" fill="' + ink + '"/>' +
-        '<rect x="40" y="52" width="16" height="12" rx="2" fill="#fff"/>' +
-        '<path d="M62 58 H72 V78" fill="none" stroke="' + ink + '" stroke-width="3"/>' +
-        '<rect x="68" y="76" width="8" height="6" rx="1" fill="' + ink + '"/>' +
-        '</g>' +
-        (kind === 'OutGas' ? '<path d="M30 50 L70 100" stroke="#7f1d1d" stroke-width="4"/>' : '');
+      var ink = kind === 'OutGas' ? '#b91c1c' : '#1d4ed8';
+      var title = kind === 'OutGas' ? 'PANNE D’ESSENCE' : 'ESSENCE';
+      return cardTitles(title, ink) +
+        '<rect x="18" y="28" width="30" height="48" rx="4" fill="' + ink + '"/>' +
+        '<rect x="24" y="34" width="18" height="14" rx="2" fill="#fff"/>' +
+        '<rect x="27" y="54" width="12" height="10" rx="1" fill="' + (kind === 'OutGas' ? '#fecaca' : '#fde68a') + '"/>' +
+        (kind === 'OutGas' ? '<path d="M28 56 L38 62" stroke="#7f1d1d" stroke-width="2"/>' : '') +
+        '<path d="M48 42 H60 Q68 42 68 52 V70" fill="none" stroke="' + ink + '" stroke-width="3"/>' +
+        '<rect x="64" y="68" width="8" height="7" rx="1" fill="' + ink + '"/>' +
+        roadCar(kind === 'OutGas' ? '#1d4ed8' : '#65a30d', 26, 86, 1.05);
     }
 
     function tireFace(kind) {
-      var ink = kind === 'Flat' ? '#b91c1c' : '#15803d';
+      var ink = kind === 'Flat' ? '#b91c1c' : '#1d4ed8';
       var title = kind === 'Flat' ? 'CREVÉ' : (kind === 'Puncture-Proof' ? 'INCREVABLE' : 'ROUE DE SECOURS');
       if (kind === 'Flat') {
         return cardTitles(title, ink) +
-          '<ellipse cx="50" cy="86" rx="28" ry="14" fill="#1f2937"/>' +
-          '<path d="M26 78 Q50 62 74 78" fill="none" stroke="' + ink + '" stroke-width="5"/>' +
-          '<circle cx="50" cy="78" r="6" fill="#9ca3af"/>';
+          '<path d="M18 92 Q22 62 50 58 Q78 62 82 92 Q78 104 50 106 Q22 104 18 92 Z" fill="#111827"/>' +
+          '<path d="M28 90 Q32 70 50 68 Q68 70 72 90" fill="none" stroke="#4b5563" stroke-width="5"/>' +
+          '<ellipse cx="50" cy="86" rx="14" ry="8" fill="#e5e7eb"/>' +
+          '<circle cx="50" cy="86" r="4" fill="#111827"/>' +
+          '<path d="M38 74 L62 96" stroke="#dc2626" stroke-width="3.2"/>' +
+          '<path d="M30 98 H70" stroke="#9ca3af" stroke-width="2"/>';
       }
       return (kind === 'Puncture-Proof' ? '' : cardTitles(title, ink)) +
-        '<circle cx="50" cy="74" r="26" fill="#1f2937"/>' +
-        '<circle cx="50" cy="74" r="14" fill="#e5e7eb"/>' +
-        '<circle cx="50" cy="74" r="5" fill="#111"/>' +
-        '<path d="M50 48 V58 M50 90 V100 M24 74 H34 M66 74 H76" stroke="#e5e7eb" stroke-width="3"/>';
+        '<circle cx="50" cy="72" r="28" fill="#111827"/>' +
+        '<circle cx="50" cy="72" r="20" fill="#1e3a8a"/>' +
+        '<circle cx="50" cy="72" r="12" fill="#e5e7eb"/>' +
+        '<circle cx="50" cy="72" r="4.5" fill="#111827"/>' +
+        '<path d="M50 44 V53 M50 91 V100 M22 72 H31 M69 72 H78" stroke="#93c5fd" stroke-width="2.6"/>';
     }
 
     function carFace(repair) {
-      var ink = repair ? '#15803d' : '#b91c1c';
-      return cardTitles(repair ? 'RÉPARATION' : 'ACCIDENT', ink) +
-        '<path d="M22 78 H78 L70 58 H34 Z" fill="' + ink + '"/>' +
-        '<path d="M38 58 H62 L58 48 H42 Z" fill="#dbeafe"/>' +
-        '<circle cx="34" cy="84" r="6" fill="#111"/>' +
-        '<circle cx="66" cy="84" r="6" fill="#111"/>' +
-        (repair
-          ? '<path d="M28 46 L44 62" stroke="#166534" stroke-width="4"/><circle cx="26" cy="42" r="6" fill="none" stroke="#166534" stroke-width="3"/>'
-          : '<path d="M62 40 L78 52 L70 58" fill="none" stroke="#f59e0b" stroke-width="3"/>');
+      if (repair) {
+        return cardTitles('RÉPARATIONS', '#15803d') +
+          roadCar('#2563eb', 24, 78, 1.15) +
+          '<path d="M24 40 L42 60" stroke="#166534" stroke-width="4.5"/>' +
+          '<circle cx="22" cy="36" r="7" fill="none" stroke="#166534" stroke-width="3.2"/>' +
+          '<path d="M76 38 L62 58" stroke="#ca8a04" stroke-width="4.5"/>' +
+          '<rect x="72" y="32" width="12" height="8" rx="1" fill="#ca8a04"/>';
+      }
+      return cardTitles('ACCIDENT', '#b91c1c') +
+        '<g transform="translate(2 40) rotate(-12 24 16)">' + roadCar('#2563eb', 0, 0, 1.05) + '</g>' +
+        '<g transform="translate(46 68) rotate(14 24 16)">' + roadCar('#dc2626', 0, 0, 1.05) + '</g>' +
+        '<path d="M44 58 L52 68 L46 70 L56 82" fill="none" stroke="#f59e0b" stroke-width="3"/>';
     }
 
     function botteBand() {
-      return '<rect width="100" height="140" fill="#fff"/>' +
-        '<polygon points="0,24 100,6 100,116 0,134" fill="#1f9d4a"/>';
+      return '<rect width="100" height="140" fill="#f8fafc"/>' +
+        '<rect y="0" width="100" height="18" fill="#f8fafc"/>' +
+        '<polygon points="0,40 100,18 100,100 0,122" fill="#16a34a"/>' +
+        '<rect y="122" width="100" height="18" fill="#f8fafc"/>';
+    }
+
+    function botteTitles(top) {
+      var safe = escHtml(top);
+      var size = safe.length > 12 ? '5.2' : '6.4';
+      return '<text x="50" y="13" text-anchor="middle" fill="#14532d" font-size="' + size + '" font-weight="800" ' + cardFont() + '>' + safe + '</text>' +
+        '<g transform="rotate(180 50 70)"><text x="50" y="13" text-anchor="middle" fill="#14532d" font-size="' + size + '" font-weight="800" ' + cardFont() + '>' + safe + '</text></g>';
     }
 
     function cardArt(id) {
       if (DISTANCES[id]) {
-        var ink = id === '25' ? '#1d6fd8' : (id === '75' ? '#1f2937' : '#d61f2c');
         return svgCard(
-          '<rect width="100" height="140" fill="#fff8e6"/>' +
-          cardCorners(id, ink) +
-          mileBeast(id) +
-          '<text x="50" y="92" text-anchor="middle" fill="' + ink + '" font-size="34" font-weight="800">' + escHtml(id) + '</text>' +
-          '<text x="50" y="108" text-anchor="middle" fill="' + ink + '" font-size="8" font-weight="800">BORNES</text>'
+          '<rect width="100" height="140" fill="#fff"/>' +
+          mileScene(id) +
+          mileNumber(id)
         );
       }
       if (id === 'RedLight' || id === 'GreenLight') {
@@ -1557,42 +1610,53 @@
       }
       if (id === 'Priority') {
         return svgCard(
-          botteBand() +
-          '<text x="50" y="16" text-anchor="middle" font-size="7" font-weight="800">PRIORITAIRE</text>' +
-          '<path d="M22 78 H78 L70 58 H40 Z" fill="#dc2626"/>' +
-          '<rect x="44" y="48" width="12" height="8" fill="#f8fafc"/>' +
-          '<circle cx="34" cy="84" r="6" fill="#111"/>' +
-          '<circle cx="66" cy="84" r="6" fill="#111"/>' +
-          '<text x="50" y="112" text-anchor="middle" fill="#fff" font-size="6.5" font-weight="800">VÉHICULE</text>'
+          botteBand() + botteTitles('PRIORITAIRE') +
+          roadCar('#dc2626', 22, 58, 1.2) +
+          '<rect x="74" y="52" width="12" height="34" rx="3" fill="#14532d"/>' +
+          '<circle cx="80" cy="62" r="3" fill="#fecaca"/>' +
+          '<circle cx="80" cy="76" r="3" fill="#86efac"/>'
         );
       }
       if (id === 'Tank') {
         return svgCard(
-          botteBand() +
-          '<text x="50" y="16" text-anchor="middle" font-size="7" font-weight="800">CITERNE</text>' +
-          '<rect x="24" y="58" width="44" height="22" rx="8" fill="#2563eb"/>' +
-          '<path d="M68 64 H78 V80 H68 Z" fill="#1d4ed8"/>' +
-          '<circle cx="36" cy="84" r="5" fill="#111"/>' +
-          '<circle cx="60" cy="84" r="5" fill="#111"/>'
+          botteBand() + botteTitles('CITERNE') +
+          '<rect x="16" y="60" width="54" height="26" rx="12" fill="#2563eb"/>' +
+          '<rect x="66" y="66" width="18" height="18" rx="2" fill="#1d4ed8"/>' +
+          '<circle cx="32" cy="90" r="6" fill="#111827"/>' +
+          '<circle cx="60" cy="90" r="6" fill="#111827"/>' +
+          '<rect x="26" y="66" width="18" height="8" rx="1" fill="#dbeafe"/>'
         );
       }
       if (id === 'Puncture-Proof') {
         return svgCard(
-          botteBand() +
-          '<text x="50" y="16" text-anchor="middle" font-size="7" font-weight="800">INCREVABLE</text>' +
-          tireFace('Puncture-Proof')
+          botteBand() + botteTitles('INCREVABLE') +
+          '<circle cx="50" cy="74" r="26" fill="#111827"/>' +
+          '<circle cx="50" cy="74" r="16" fill="#e5e7eb"/>' +
+          '<circle cx="50" cy="74" r="5" fill="#111827"/>' +
+          '<path d="M34 58 L66 90" stroke="#f8fafc" stroke-width="3"/>' +
+          '<circle cx="68" cy="54" r="7" fill="#f8fafc"/>' +
+          '<path d="M64 54 H72 M68 50 V58" stroke="#16a34a" stroke-width="2"/>'
         );
       }
       if (id === 'AceDriver') {
         return svgCard(
-          botteBand() +
-          '<text x="50" y="16" text-anchor="middle" font-size="7" font-weight="800">AS DU VOLANT</text>' +
-          '<circle cx="50" cy="74" r="24" fill="none" stroke="#f8fafc" stroke-width="6"/>' +
-          '<circle cx="50" cy="74" r="6" fill="#f8fafc"/>' +
-          '<path d="M50 50 V68 M50 80 V98 M26 74 H44 M56 74 H74" stroke="#f8fafc" stroke-width="4"/>'
+          botteBand() + botteTitles('AS DU VOLANT') +
+          '<circle cx="50" cy="74" r="26" fill="none" stroke="#f8fafc" stroke-width="6"/>' +
+          '<circle cx="50" cy="74" r="7" fill="#f8fafc"/>' +
+          '<path d="M50 48 V66 M50 82 V100 M24 74 H42 M58 74 H76" stroke="#f8fafc" stroke-width="4.5"/>'
         );
       }
       return svgCard('<rect width="100" height="140" fill="#fff"/><circle cx="50" cy="70" r="16" fill="#94a3b8"/>');
+    }
+
+    function cardBackArt() {
+      return svgCard(
+        '<rect width="100" height="140" fill="#b91c1c"/>' +
+        '<rect x="6" y="6" width="88" height="128" rx="5" fill="#fff7e6"/>' +
+        '<rect x="11" y="11" width="78" height="118" rx="4" fill="none" stroke="#b91c1c" stroke-width="2"/>' +
+        '<text x="50" y="68" text-anchor="middle" fill="#b91c1c" font-size="22" font-weight="800" ' + cardFont() + '>1000</text>' +
+        '<text x="50" y="86" text-anchor="middle" fill="#9a3412" font-size="11" font-weight="800" ' + cardFont() + '>BORNES</text>'
+      );
     }
 
     function bannerLabel(id, info) {
@@ -1608,7 +1672,7 @@
       if (opts.back) {
         var backCls = 'obn-card obn-card--back' + (opts.hero ? ' obn-card--hero' : '') +
           (opts.playable ? ' obn-card--play' : '');
-        var backInner = '<span class="obn-card__back"><b>1000</b><span>BORNES</span></span>';
+        var backInner = '<span class="obn-card__art">' + cardBackArt() + '</span>';
         if (opts.act) {
           return '<button type="button" class="' + backCls + '" data-act="' + opts.act +
             '" title="' + escHtml(pick({ fr: 'Pioche', en: 'Draw' })) + '">' + backInner + '</button>';
@@ -2262,7 +2326,7 @@
         '.obn-hand{display:flex;align-items:flex-end;justify-content:center;overflow-x:auto;width:100%;padding:.45rem .2rem .15rem;min-height:132px;box-sizing:border-box}',
         '.obn-hand .obn-card{margin-left:var(--obn-shift,.28rem)}',
         '.obn-hand .obn-card:first-child{margin-left:0}',
-        '.obn-card{--cw:78px;--ch:112px;width:var(--cw);height:var(--ch);border-radius:8px;border:1px solid #e4d7b8;background:#fffdf6;color:#1f2937;display:inline-flex;flex-direction:column;align-items:stretch;justify-content:stretch;padding:0;box-sizing:border-box;font:inherit;cursor:default;flex:0 0 auto;box-shadow:0 6px 12px rgba(0,0,0,.28);overflow:hidden}',
+        '.obn-card{--cw:78px;--ch:112px;width:var(--cw);height:var(--ch);border-radius:7px;border:1px solid #d6d3d1;background:#fff;color:#1f2937;display:inline-flex;flex-direction:column;align-items:stretch;justify-content:stretch;padding:0;box-sizing:border-box;font:inherit;cursor:default;flex:0 0 auto;box-shadow:0 6px 12px rgba(0,0,0,.28);overflow:hidden}',
         'button.obn-card{cursor:pointer}',
         '.obn-panel--large .obn-card{--cw:92px;--ch:130px}',
         '.obn-card--hero{--cw:86px;--ch:122px}',
@@ -2275,16 +2339,13 @@
         '.obn-card__art{flex:1 1 auto;display:block;width:100%;height:100%;min-height:0}',
         '.obn-card__art svg{width:100%;height:100%;display:block}',
         '.obn-card__name{font-size:.58rem;font-weight:800;text-align:center;line-height:1.05;color:#1f2937}',
-        '.obn-card--back{background:#fff8e8;border-color:#c2410c;color:#9a3412;align-items:center;justify-content:center;padding:.28rem}',
-        '.obn-card__back{display:flex;flex-direction:column;align-items:center;justify-content:center;width:100%;height:100%;border:2px solid #c2410c;border-radius:6px;background:#fff4d6}',
-        '.obn-card__back b{font-size:1.05rem;line-height:1;color:#b91c1c}',
-        '.obn-card__back span{font-size:.58rem;font-weight:800;letter-spacing:.08em;color:#9a3412}',
+        '.obn-card--back{background:#b91c1c;border-color:#991b1b;color:#9a3412;align-items:stretch;justify-content:stretch;padding:0}',
         '.obn-card--empty{background:rgba(255,255,255,.06);border-style:dashed;border-color:rgba(255,255,255,.28);box-shadow:none}',
         '.obn-card--play{outline:3px solid #fbbf24}',
         '.obn-card--on{transform:translateY(-14px) scale(1.06);outline:4px solid #fde68a;box-shadow:0 0 0 5px rgba(253,230,138,.5),0 16px 24px rgba(0,0,0,.42);z-index:3}',
         '.obn-lastnote{font-size:1.15rem;font-weight:900;color:#fde68a}',
         '.obn-fly__label{font-size:1.45rem;line-height:1.2}',
-        '.obn-card--dim{opacity:.55}',
+        '.obn-card--dim{opacity:.82;filter:saturate(.9)}',
         '.obn-card--drag{opacity:.35}',
         '.obn-hand .obn-card{-webkit-user-drag:element;touch-action:none}',
         '.obn-drag-ghost,.obn-drag-ghost *{pointer-events:none}',
