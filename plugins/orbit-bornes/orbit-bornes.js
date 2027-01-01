@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 20;
+  var BORNES_VER = 21;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -91,6 +91,8 @@
     var pickTarget = false;
     var throwMode = false;
     var urgeThrow = false;
+    var dragCard = null;
+    var suppressClick = false;
     var moveFx = null;
     var heldDraw = '';
     var heldHit = null;
@@ -1607,6 +1609,7 @@
       if (opts.act) {
         return '<button type="button" class="' + cls + '" data-act="' + opts.act + '" data-card="' +
           escHtml(id) + '"' + (opts.index == null ? '' : ' data-index="' + opts.index + '"') +
+          (opts.drag ? ' draggable="true"' : '') +
           ' title="' + escHtml(info.name) + '">' + inner + '</button>';
       }
       return '<div class="' + cls + '" title="' + escHtml(info.name) + '">' + inner + '</div>';
@@ -1741,8 +1744,8 @@
           '<li><b>Rejoindre</b> — d’autres joueurs peuvent s’inscrire avant la fin du chrono</li>' +
           '<li><b>Jouer sans attendre contre IA</b> — si tu es seul, la partie part tout de suite contre l’IA</li>' +
           '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
-          '<li><b>Jouer</b> — clique une carte pour la sélectionner, puis reclique-la pour la jouer. Une attaque allume les adversaires : clique celui que tu vises, il se met en avant au survol</li>' +
-          '<li><b>Jeter</b> — clique Jeter, puis la carte à défausser. Une carte jouée va sur un tapis, pas dans la défausse</li>' +
+          '<li><b>Jouer</b> — clique une carte pour la sélectionner, puis reclique-la pour la jouer. Une attaque se glisse sur le joueur visé, ou se clique puis se pose sur lui</li>' +
+          '<li><b>Jeter</b> — glisse la carte sur la défausse, ou clique Jeter. Une carte jouée va sur un tapis, pas dans la défausse</li>' +
           '<li><b>Pioche</b> — au début du tour, clique la pioche. Avec l’option, tu peux aussi prendre la défausse</li>' +
           '<li><code>!abandon</code> pour quitter · ops : <code>!stop</code></li>' +
           '</ul>';
@@ -1961,6 +1964,7 @@
         return cardHtml(card, {
           act: mine && canAct ? 'select' : '',
           index: index,
+          drag: mine && canAct,
           dim: hints && canAct && !ok,
           selected: selectedIndex === index
         });
@@ -2007,11 +2011,11 @@
           })
           : pick({
             fr: selectedIndex >= 0
-              ? 'Carte sélectionnée. Clique-la encore pour la jouer.'
-              : 'À toi. Clique une carte pour la sélectionner.',
+              ? 'Carte sélectionnée. Clique-la encore pour la jouer, ou glisse-la.'
+              : 'À toi. Clique une carte, ou glisse une attaque sur un joueur et une carte sur la défausse.',
             en: selectedIndex >= 0
-              ? 'Card selected. Click it again to play it.'
-              : 'Your turn. Click a card to select it.'
+              ? 'Card selected. Click it again to play it, or drag it.'
+              : 'Your turn. Click a card, or drag an attack onto a player and a card onto the discard pile.'
           })) + '</p>' +
           '<div class="obn-row"><button type="button" class="obn-btn' +
           (urgeThrow ? ' obn-btn--urge' : ' ghost') + '" data-act="throw">' +
@@ -2036,7 +2040,7 @@
                   ' · ' + (game.deck || 0) + '</div>' +
                 cardHtml('', { back: true, hero: true, act: canDraw ? 'draw-deck' : '', playable: canDraw }) +
               '</div>' +
-              '<div class="obn-pile obn-pile--discard">' +
+              '<div class="obn-pile obn-pile--discard" data-drop="discard">' +
                 '<div class="obn-pile__label">' + escHtml(pick({ fr: 'Défausse', en: 'Discard' })) + '</div>' +
                 discard +
               '</div>' +
@@ -2265,6 +2269,12 @@
         '.obn-lastnote{font-size:1.15rem;font-weight:900;color:#fde68a}',
         '.obn-fly__label{font-size:1.45rem;line-height:1.2}',
         '.obn-card--dim{opacity:.55}',
+        '.obn-card--drag{opacity:.35}',
+        '.obn-hand .obn-card{-webkit-user-drag:element;touch-action:none}',
+        '.obn-drag-ghost,.obn-drag-ghost *{pointer-events:none}',
+        '.obn-drag-ghost{position:fixed;z-index:90;transform:translate(-50%,-60%) scale(1.04);filter:drop-shadow(0 10px 16px rgba(0,0,0,.4))}',
+        '.obn-drag-ghost .obn-card{--cw:92px;--ch:132px}',
+        '.obn-pile--drop .obn-card,.obn-seat--drop{outline:4px solid #fde68a;box-shadow:0 0 0 5px rgba(253,230,138,.45)}',
         '.obn-modal{position:absolute;inset:0;background:rgba(2,8,16,.62);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.obn-modal__box{width:min(34rem,100%);background:#102033;border-radius:14px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
         '.obn-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
@@ -2273,6 +2283,167 @@
         '@media(max-width:720px){.obn-head__desk{display:none}.obn-head__btn.obn-head__more{display:inline-flex}.obn-head__menu{display:flex}.obn-card__name{display:none}.obn-welcome{height:7.8rem}.obn-welcome .obn-card{--cw:62px;--ch:90px;margin-left:-12px}.obn-prep{height:7.2rem}.obn-prep__deck .obn-card{--cw:42px;--ch:62px}.obn-prep__fan .obn-card{--cw:50px;--ch:74px;margin-left:-10px}.obn-hand{min-height:112px;overflow-x:hidden}.obn-hand .obn-card{--cw:64px;--ch:94px}.obn-card--hero{--cw:68px;--ch:98px}.obn-seat--top,.obn-seat--left,.obn-seat--right,.obn-seat--tl,.obn-seat--tr{min-width:6.2rem;max-width:8rem;padding:.2rem .26rem}.obn-arena--1 .obn-felt{padding-top:6.4rem}.obn-arena--2 .obn-felt{padding-top:6.2rem;padding-left:.5rem;padding-right:.5rem}.obn-panel .obn-tableau .obn-card,.obn-panel--large .obn-tableau .obn-card{--cw:24px;--ch:34px}.obn-panel .obn-seat--me .obn-tableau .obn-card,.obn-panel--large .obn-seat--me .obn-tableau .obn-card{--cw:26px;--ch:36px}.obn-seat--left,.obn-seat--right{top:.4rem;transform:none}.obn-seat--left{left:.35rem}.obn-seat--right{right:.35rem}.obn-arena--2 .obn-seat--left,.obn-arena--2 .obn-seat--right{top:.4rem}.obn-me .obn-seat{width:max-content;max-width:100%}}',
         '@media (prefers-reduced-motion:reduce){.obn-btn--start,.obn-prep__fan .obn-card,.obn-seat--pick,.obn-fly__card,.obn-fly__show,.obn-pile--draw .obn-card{animation:none}.obn-prep__fan .obn-card{opacity:1;transform:rotate(var(--r,0deg)) translateY(var(--y,0))}}'
       ].join('');
+    }
+
+    function clearDragUi(root) {
+      if (!root) return;
+      root.querySelectorAll('.obn-pile--drop, .obn-seat--drop, .obn-card--drag').forEach(function (el) {
+        el.classList.remove('obn-pile--drop', 'obn-seat--drop', 'obn-card--drag');
+      });
+      var ghost = document.querySelector('.obn-drag-ghost');
+      if (ghost) ghost.remove();
+    }
+
+    function hitBox(el, x, y) {
+      if (!el) return false;
+      var r = el.getBoundingClientRect();
+      return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    }
+
+    function dropSpot(root, x, y) {
+      var discard = root.querySelector('[data-drop="discard"]');
+      if (hitBox(discard, x, y)) return { kind: 'discard' };
+      var seats = root.querySelectorAll('.obn-seat[data-nick]');
+      for (var i = 0; i < seats.length; i++) {
+        var seat = seats[i];
+        if (seat.classList.contains('obn-seat--me')) continue;
+        if (hitBox(seat, x, y)) {
+          return { kind: 'seat', nick: seat.getAttribute('data-nick') || '', el: seat };
+        }
+      }
+      return null;
+    }
+
+    function paintDropHints(root, card) {
+      var game = getChannelState(orbitBuffer(root));
+      var targets = HAZARDS[card] ? hazardTargets(card, game, myNick(pluginOrbit)) : [];
+      root.querySelectorAll('.obn-seat[data-nick]').forEach(function (seat) {
+        if (seat.classList.contains('obn-seat--me')) return;
+        var nick = String(seat.getAttribute('data-nick') || '').toLowerCase();
+        var ok = targets.some(function (p) { return String(p.nick || '').toLowerCase() === nick; });
+        seat.classList.toggle('obn-seat--drop', ok);
+      });
+      var discard = root.querySelector('[data-drop="discard"]');
+      if (discard) discard.classList.add('obn-pile--drop');
+    }
+
+    function orbitBuffer(root) {
+      return (pluginOrbit && pluginOrbit.state && pluginOrbit.state.active && pluginOrbit.state.active()) || '';
+    }
+
+    function finishDrop(orbit, buffer, card, spot) {
+      if (!card || !spot) return;
+      if (spot.kind === 'discard') {
+        sendCmd(orbit, buffer, 'throw', card);
+        clearChoice();
+        return;
+      }
+      if (spot.kind !== 'seat' || !HAZARDS[card]) {
+        patchChannel(buffer, {
+          toast: pick({
+            fr: 'Glisse une attaque sur un joueur, ou une carte sur la défausse.',
+            en: 'Drag an attack onto a player, or a card onto the discard pile.'
+          })
+        });
+        return;
+      }
+      var game = getChannelState(buffer);
+      var allowed = hazardTargets(card, game, myNick(orbit)).some(function (p) {
+        return String(p.nick || '').toLowerCase() === String(spot.nick || '').toLowerCase();
+      });
+      if (!allowed) {
+        patchChannel(buffer, {
+          block: pick({
+            fr: 'Cette attaque ne peut pas viser ' + spot.nick + '.',
+            en: 'This attack cannot target ' + spot.nick + '.'
+          })
+        });
+        return;
+      }
+      sendCmd(orbit, buffer, 'play', card + ' ' + spot.nick);
+      clearChoice();
+    }
+
+    function bindCardDrag(orbit, root, buffer) {
+      var htmlDrag = false;
+      root.ondragstart = function (ev) {
+        var cardEl = ev.target.closest('.obn-hand .obn-card[data-card]');
+        if (!cardEl) return;
+        htmlDrag = true;
+        dragCard = cardEl.getAttribute('data-card') || '';
+        cardEl.classList.add('obn-card--drag');
+        if (ev.dataTransfer) {
+          ev.dataTransfer.setData('text/plain', dragCard);
+          ev.dataTransfer.effectAllowed = 'move';
+        }
+        paintDropHints(root, dragCard);
+      };
+      root.ondragover = function (ev) {
+        if (!dragCard) return;
+        ev.preventDefault();
+        if (ev.dataTransfer) ev.dataTransfer.dropEffect = 'move';
+      };
+      root.ondrop = function (ev) {
+        if (!dragCard) return;
+        ev.preventDefault();
+        var card = dragCard;
+        var spot = dropSpot(root, ev.clientX, ev.clientY);
+        dragCard = null;
+        htmlDrag = false;
+        suppressClick = true;
+        clearDragUi(root);
+        finishDrop(orbit, buffer, card, spot);
+      };
+      root.ondragend = function () {
+        dragCard = null;
+        htmlDrag = false;
+        clearDragUi(root);
+      };
+
+      root.onpointerdown = function (ev) {
+        var cardEl = ev.target.closest('.obn-hand .obn-card[data-card]');
+        if (!cardEl || ev.button) return;
+        var startX = ev.clientX;
+        var startY = ev.clientY;
+        var card = cardEl.getAttribute('data-card') || '';
+        var moved = false;
+        function stop() {
+          window.removeEventListener('pointermove', move);
+          window.removeEventListener('pointerup', up);
+          window.removeEventListener('pointercancel', stop);
+        }
+        function move(e) {
+          if (htmlDrag) {
+            stop();
+            return;
+          }
+          if (!moved && Math.hypot(e.clientX - startX, e.clientY - startY) < 8) return;
+          moved = true;
+          dragCard = card;
+          cardEl.classList.add('obn-card--drag');
+          paintDropHints(root, card);
+          var ghost = document.querySelector('.obn-drag-ghost');
+          if (!ghost) {
+            ghost = document.createElement('div');
+            ghost.className = 'obn-drag-ghost';
+            ghost.innerHTML = cardHtml(card, { hero: true });
+            document.body.appendChild(ghost);
+          }
+          ghost.style.left = e.clientX + 'px';
+          ghost.style.top = e.clientY + 'px';
+        }
+        function up(e) {
+          stop();
+          if (htmlDrag || !moved) return;
+          suppressClick = true;
+          dragCard = null;
+          clearDragUi(root);
+          finishDrop(orbit, buffer, card, dropSpot(root, e.clientX, e.clientY));
+        }
+        window.addEventListener('pointermove', move);
+        window.addEventListener('pointerup', up);
+        window.addEventListener('pointercancel', stop);
+      };
     }
 
     function renderDomPanel(orbit, root) {
@@ -2322,7 +2493,13 @@
         '<div class="obn-stage">' + (botOffline ? offlineHtml(presence) : stageHtml(orbit, game, hand)) + '</div>' +
         modalHtml(orbit, game);
 
+      bindCardDrag(orbit, root, buffer);
       root.onclick = function (ev) {
+        if (suppressClick) {
+          suppressClick = false;
+          ev.preventDefault();
+          return;
+        }
         var closer = ev.target.closest('[data-act="modal-close"]');
         if (closer && (ev.target === closer || ev.target.classList.contains('obn-modal'))) {
           modalKind = '';
