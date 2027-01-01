@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var UNO_VER = 48;
+  var UNO_VER = 50;
   var UN = '+un';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1112,7 +1112,14 @@
                 : pick({ fr: 'Session arrêtée', en: 'Session stopped' }))
           }));
           break;
+        case 'feedback_ok':
+          applyBugResult(true, '');
+          break;
         case 'cmd_err':
+          if (tagVal(tags, '+name') === 'bug') {
+            applyBugResult(false, tagVal(tags, '+text'));
+            break;
+          }
           patchChannel(channel, {
             lastEvent: ev,
             toast: pick({ fr: 'Commande inconnue', en: 'Unknown command' })
@@ -1487,7 +1494,7 @@
       } catch (e) { /* ignore */ }
     }
 
-    function sendCmd(orbit, buffer, name, arg) {
+    function sendCmd(orbit, buffer, name, arg, extra) {
       if (!orbit || !buffer || !name) return;
       if (name !== 'sync' && !unoBotReady(orbit, buffer)) {
         var waiting = unoBotPresence(orbit, buffer) === 'unknown';
@@ -1501,7 +1508,8 @@
       var target = resolveChannelName(orbit, buffer) || buffer;
       var tags = '+un=v1;+ev=cmd;+name=' + escapeIrcTag(name);
       if (arg != null && String(arg) !== '') tags += ';+arg=' + escapeIrcTag(arg);
-      if (name !== 'sync') markPendingCmd(orbit, buffer);
+      if (extra && extra.images) tags += ';+images=' + escapeIrcTag(extra.images);
+      if (name !== 'sync' && name !== 'bug') markPendingCmd(orbit, buffer);
       try {
         if (orbit.irc && orbit.irc.send) {
           orbit.irc.send('@' + tags + ' TAGMSG ' + target);
@@ -1522,10 +1530,11 @@
         abandon: '!abandon' + (arg ? ' ' + arg : ''),
         pause: '!pause',
         stop: '!stop',
-        sync: ''
+        sync: '',
+        bug: '!bug' + (arg ? ' ' + arg : '')
       };
       if (fallback[name]) sendIrc(orbit, fallback[name]);
-      else if (name !== 'sync') clearPendingCmd(buffer);
+      else if (name !== 'sync' && name !== 'bug') clearPendingCmd(buffer);
     }
 
     function requestSync(orbit, buffer) {
@@ -1565,6 +1574,8 @@
       return '<div class="ouno-head__actions" data-tour="actions">' +
         '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="help" title="' +
           escHtml(pick({ fr: 'Aide', en: 'Help' })) + '">?</button>' +
+        '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="bug" title="' +
+          escHtml(pick({ fr: 'Signaler un bug', en: 'Report a bug' })) + '">🐞</button>' +
         '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="rules" title="' +
           escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '">' + iconSvg('rules') + '</button>' +
         '<button type="button" class="ouno-head__btn ouno-head__desk" data-act="settings" title="' +
@@ -1579,6 +1590,7 @@
         (headMenuOpen
           ? '<div class="ouno-head__menu" role="menu">' +
             '<button type="button" role="menuitem" data-act="help">? ' + escHtml(pick({ fr: 'Aide', en: 'Help' })) + '</button>' +
+            '<button type="button" role="menuitem" data-act="bug">🐞 ' + escHtml(pick({ fr: 'Signaler un bug', en: 'Report a bug' })) + '</button>' +
             '<button type="button" role="menuitem" data-act="rules">' + iconSvg('rules') + ' ' + escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</button>' +
             '<button type="button" role="menuitem" data-act="settings">' + iconSvg('gear') + ' ' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</button>' +
             '<button type="button" role="menuitem" data-act="' + layoutAct + '">' + iconSvg(layoutIcon) + ' ' + escHtml(layoutTitle) + '</button>' +
@@ -1920,7 +1932,7 @@
           '<li><b>Piocher / Passer</b> — la pioche pulse quand il faut piocher, puis Passer si besoin</li>' +
           '<li><b>Couleur</b> — après un joker ou un +4, choisis Rouge / Vert / Bleu / Jaune</li>' +
           '<li><b>Se désinscrire</b> — à la fin d’une manche, si tu ne veux pas continuer</li>' +
-          '<li><code>!abandon</code> pour quitter · ops : <code>!pause</code> <code>!stop</code></li>' +
+          '<li><code>!abandon</code> pour quitter · <code>!bug</code> pour signaler un bug · ops : <code>!pause</code> <code>!stop</code></li>' +
           '</ul>' +
           '<button type="button" class="ouno-btn ghost" data-act="tour-start">' +
           escHtml(pick({ fr: 'Revoir le didacticiel', en: 'Replay the tutorial' })) + '</button>';
@@ -2400,6 +2412,28 @@
         '.ouno-tour__skip{border:0;background:none;color:#d1d5db;font-size:.78rem;font-weight:700;cursor:pointer;text-decoration:underline;padding:.25rem}',
         '.ouno-tour__next{border:0;border-radius:999px;padding:.5rem 1rem;font-size:.84rem;font-weight:900;cursor:pointer;background:#E31C23;color:#fff;min-height:38px}',
         '@media (prefers-reduced-motion:reduce){.ouno-tour--launch .ouno-tour__spot{animation:none}}',
+        '.ouno-bug{position:fixed;inset:0;z-index:80;display:flex;align-items:center;justify-content:center;padding:1rem;background:rgba(3,18,12,.55)}',
+        '.ouno-bug__box{width:min(28rem,100%);background:#10261d;color:#f8fafc;border:1px solid rgba(255,255,255,.14);border-radius:16px;box-shadow:0 18px 40px rgba(0,0,0,.4);overflow:hidden}',
+        '.ouno-bug__head{display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.75rem .9rem;background:#E31C23;color:#fff}',
+        '.ouno-bug__head h3{margin:0;font-size:1rem;font-weight:900}',
+        '.ouno-bug__x{border:0;background:rgba(255,255,255,.16);color:#fff;width:2rem;height:2rem;border-radius:8px;cursor:pointer;font-size:1rem}',
+        '.ouno-bug__body{display:flex;flex-direction:column;gap:.55rem;padding:.85rem .9rem 1rem}',
+        '.ouno-bug__hint,.ouno-bug__note{margin:0;font-size:.8rem;line-height:1.4}',
+        '.ouno-bug__note{opacity:.78;font-size:.72rem}',
+        '.ouno-bug textarea{width:100%;min-height:7rem;resize:vertical;border:1px solid rgba(255,255,255,.18);border-radius:10px;padding:.65rem .7rem;font:inherit;background:#0b3d2e;color:#f8fafc;box-sizing:border-box}',
+        '.ouno-bug textarea:focus{outline:none;border-color:#FFD100;box-shadow:0 0 0 2px rgba(255,209,0,.25)}',
+        '.ouno-bug__attach{position:relative;display:inline-flex;align-items:center;gap:.35rem;align-self:flex-start;border:1px dashed rgba(255,209,0,.45);border-radius:10px;padding:.38rem .7rem;font-size:.78rem;font-weight:800;cursor:pointer}',
+        '.ouno-bug__attach input{position:absolute;inset:0;opacity:0;cursor:pointer;font-size:16px}',
+        '.ouno-bug__attach--off{opacity:.55;pointer-events:none}',
+        '.ouno-bug__thumbs{display:flex;flex-wrap:wrap;gap:.35rem}',
+        '.ouno-bug__thumb{position:relative;width:4.4rem;height:4.4rem;border-radius:10px;overflow:hidden;border:1px solid rgba(255,255,255,.16);background:#071910}',
+        '.ouno-bug__thumb img{width:100%;height:100%;object-fit:cover;display:block}',
+        '.ouno-bug__thumb button{position:absolute;top:.15rem;right:.15rem;width:1.15rem;height:1.15rem;border:0;border-radius:999px;background:rgba(15,23,42,.78);color:#fff;font-size:.7rem;font-weight:900;cursor:pointer}',
+        '.ouno-bug__status{margin:0;font-size:.8rem;font-weight:700}',
+        '.ouno-bug__status--err{color:#fecaca}',
+        '.ouno-bug__status--ok{color:#bbf7d0}',
+        '.ouno-bug__send{border:0;border-radius:999px;padding:.6rem 1rem;font-weight:900;cursor:pointer;background:#E31C23;color:#fff}',
+        '.ouno-bug__send:disabled{opacity:.6;cursor:default}',
         '.ouno-modal{position:absolute;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;z-index:40;padding:1rem}',
         '.ouno-modal__box{width:min(28rem,100%);background:#10261d;border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:1rem;display:flex;flex-direction:column;gap:.7rem}',
         '.ouno-modal__list{margin:0;padding-left:1.1rem;line-height:1.45}',
@@ -2542,6 +2576,7 @@
             : '') +
             '<ul class="ouno-tour__list">' +
             '<li><span class="ouno-tour__ico">?</span>' + escHtml(pick({ fr: 'Aide : commandes, et ce didacticiel.', en: 'Help: commands, and this tutorial.' })) + '</li>' +
+            '<li><span class="ouno-tour__ico">🐞</span>' + escHtml(pick({ fr: 'Signaler un bug à l’équipe.', en: 'Report a bug to the team.' })) + '</li>' +
             '<li><span class="ouno-tour__ico">☰</span>' + escHtml(pick({ fr: 'Règles du jeu.', en: 'Game rules.' })) + '</li>' +
             '<li><span class="ouno-tour__ico">⚙</span>' + escHtml(pick({ fr: 'Taille des cartes et surlignage.', en: 'Card size and highlighting.' })) + '</li>' +
             '<li><span class="ouno-tour__ico">▢</span>' + escHtml(pick({ fr: 'Plein écran ou jeu + tchat.', en: 'Fullscreen or game + chat.' })) + '</li>' +
@@ -2739,6 +2774,399 @@
       }, 500);
     }
 
+    var bugPending = null;
+    var bugEscHandler = null;
+    var bugFilehostWait = null;
+    var BUG_IMAGE_MAX = 3;
+    var BUG_IMAGE_BYTES = 16 * 1024 * 1024;
+
+    function isOrbitAccount(orbit) {
+      try {
+        if (orbit && orbit.state && typeof orbit.state.account === 'function') {
+          var a = String(orbit.state.account() || '').trim();
+          if (a && a !== '0' && a !== '*') return true;
+        }
+        if (orbit && orbit.state && typeof orbit.state.get === 'function') {
+          var st = orbit.state.get();
+          var b = String((st && st.account) || '').trim();
+          if (b && b !== '0' && b !== '*') return true;
+        }
+      } catch (eAcc) { /* ignore */ }
+      return false;
+    }
+
+    function guessImageType(file) {
+      var t = String((file && file.type) || '').toLowerCase();
+      if (t.indexOf('image/') === 0) return t;
+      var n = String((file && file.name) || '').toLowerCase();
+      if (/\.png$/i.test(n)) return 'image/png';
+      if (/\.gif$/i.test(n)) return 'image/gif';
+      if (/\.webp$/i.test(n)) return 'image/webp';
+      if (/\.(jpe?g|jfif)$/i.test(n)) return 'image/jpeg';
+      if (/\.(heic|heif)$/i.test(n)) return 'image/heic';
+      return '';
+    }
+
+    function isLikelyImageFile(file) {
+      return !!guessImageType(file) || /\.(jpe?g|png|gif|webp|heic|heif|bmp)$/i.test(String((file && file.name) || ''));
+    }
+
+    function makeNamedFile(bits, name, type) {
+      type = type || 'image/jpeg';
+      name = name || 'image.jpg';
+      try {
+        return new File(bits, name, { type: type });
+      } catch (eF) {
+        var blob = new Blob(bits, { type: type });
+        try { blob.name = name; } catch (eN) { /* ignore */ }
+        return blob;
+      }
+    }
+
+    function copyPickedFile(file) {
+      if (!file) return Promise.reject(new Error('no_file'));
+      var type = guessImageType(file) || 'image/jpeg';
+      var name = String(file.name || '').trim() || 'image.jpg';
+      if (typeof file.arrayBuffer === 'function') {
+        return file.arrayBuffer().then(function (buf) {
+          return makeNamedFile([buf], name, type);
+        });
+      }
+      return new Promise(function (resolve, reject) {
+        var reader = new FileReader();
+        reader.onerror = function () { reject(new Error('read_failed')); };
+        reader.onload = function () { resolve(makeNamedFile([reader.result], name, type)); };
+        reader.readAsArrayBuffer(file);
+      });
+    }
+
+    function transcodeToJpeg(file) {
+      var max = 1920;
+      function fromBitmap(bmp) {
+        var w = bmp.width;
+        var h = bmp.height;
+        if (w > max || h > max) {
+          var s = Math.min(max / w, max / h);
+          w = Math.round(w * s);
+          h = Math.round(h * s);
+        }
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('transcode');
+        ctx.drawImage(bmp, 0, 0, w, h);
+        if (bmp.close) try { bmp.close(); } catch (eC) { /* ignore */ }
+        return new Promise(function (resolve, reject) {
+          canvas.toBlob(function (blob) {
+            if (!blob) { reject(new Error('transcode')); return; }
+            resolve(makeNamedFile([blob], 'image.jpg', 'image/jpeg'));
+          }, 'image/jpeg', 0.85);
+        });
+      }
+      if (typeof createImageBitmap === 'function') return createImageBitmap(file).then(fromBitmap);
+      return Promise.reject(new Error('transcode'));
+    }
+
+    function prepareBugImage(file) {
+      return copyPickedFile(file).then(function (copied) {
+        var t = String(copied.type || '').toLowerCase();
+        var ok = t === 'image/jpeg' || t === 'image/png' || t === 'image/gif' || t === 'image/webp';
+        var needsJpeg = !ok || copied.size > 5 * 1024 * 1024;
+        if (!needsJpeg) return copied;
+        return transcodeToJpeg(copied).catch(function () {
+          if (ok) return copied;
+          throw new Error('invalid_type');
+        });
+      });
+    }
+
+    function requestFilehostToken(orbit) {
+      return new Promise(function (resolve, reject) {
+        if (bugFilehostWait && bugFilehostWait.cancel) bugFilehostWait.cancel();
+        var done = false;
+        var unsub = null;
+        var timer = setTimeout(function () { finish(new Error('timeout')); }, 10000);
+        function finish(err, token) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          bugFilehostWait = null;
+          if (unsub) try { unsub(); } catch (eUn) { /* ignore */ }
+          if (err) reject(err);
+          else resolve(token);
+        }
+        try {
+          unsub = orbit.on('raw', function (msg) {
+            var cmd = String(msg.command || '').toUpperCase();
+            if (cmd !== 'NOTICE') return;
+            var text = String((msg.params && msg.params[1]) || (msg.args && msg.args[1]) || msg.trailing || '');
+            if (/must be logged in|Identifie-toi|not (logged|identif|authentic)/i.test(text) && /FILEHOST|file hosting|fichiers/i.test(text)) {
+              finish(new Error('not_identified'));
+              return;
+            }
+            var tok = text.match(/[?&]token=([A-Za-z0-9._\-]+)/);
+            if (tok) finish(null, tok[1]);
+          });
+        } catch (eOn) {
+          finish(eOn);
+          return;
+        }
+        bugFilehostWait = { cancel: function () { finish(new Error('cancelled')); } };
+        try { orbit.irc.send('FILEHOST'); } catch (eSend) { finish(eSend); }
+      });
+    }
+
+    function uploadBugImage(orbit, file) {
+      return requestFilehostToken(orbit).then(function (token) {
+        var underApp = typeof location !== 'undefined' && String(location.pathname || '').indexOf('/app') === 0;
+        var path = underApp ? '/app/upload' : '/upload';
+        var fname = String((file && file.name) || 'image.jpg');
+        function makeFd() {
+          var fd = new FormData();
+          fd.append('file', file, fname);
+          fd.append('ttl_hours', '24');
+          return fd;
+        }
+        function parseRes(res) {
+          if (!res.ok) {
+            return res.json().then(function (j) {
+              throw new Error((j && j.detail) || ('http_' + res.status));
+            }, function () { throw new Error('http_' + res.status); });
+          }
+          return res.json();
+        }
+        return fetch(path + '?token=' + encodeURIComponent(token), { method: 'POST', body: makeFd() })
+          .then(function (res) {
+            if (res.status === 404 && path.indexOf('/app/') === 0) {
+              return fetch('/upload?token=' + encodeURIComponent(token), { method: 'POST', body: makeFd() }).then(parseRes);
+            }
+            return parseRes(res);
+          })
+          .then(function (data) {
+            if (!data || !data.url) throw new Error('no_url');
+            return data.url;
+          });
+      });
+    }
+
+    function bugOverlay() {
+      return document.getElementById('ouno-bug');
+    }
+
+    function setBugStatus(text, isErr) {
+      var overlay = bugOverlay();
+      var el = overlay && overlay.querySelector('[data-ouno-bug-status]');
+      if (!el) return;
+      el.hidden = !text;
+      el.textContent = text || '';
+      el.className = 'ouno-bug__status' + (isErr ? ' ouno-bug__status--err' : ' ouno-bug__status--ok');
+    }
+
+    function closeBugModal() {
+      if (bugPending && bugPending.timer) {
+        clearTimeout(bugPending.timer);
+        bugPending = null;
+      }
+      if (bugEscHandler) {
+        document.removeEventListener('keydown', bugEscHandler);
+        bugEscHandler = null;
+      }
+      var overlay = bugOverlay();
+      if (!overlay) return;
+      (overlay.__ounoBugImages || []).forEach(function (item) {
+        if (item && item.preview) try { URL.revokeObjectURL(item.preview); } catch (eR) { /* ignore */ }
+      });
+      overlay.remove();
+    }
+
+    function applyBugResult(ok, code) {
+      if (!bugOverlay()) return;
+      if (bugPending && bugPending.timer) {
+        clearTimeout(bugPending.timer);
+        bugPending.timer = 0;
+      }
+      bugPending = null;
+      var sendBtn = bugOverlay().querySelector('[data-ouno-bug-send]');
+      if (ok) {
+        setBugStatus(pick({ fr: 'Merci, le bug a bien été signalé.', en: 'Thanks, the bug has been reported.' }), false);
+        setTimeout(closeBugModal, 700);
+        return;
+      }
+      if (sendBtn) sendBtn.disabled = false;
+      var msg;
+      if (code === 'empty') msg = pick({ fr: 'Écris un message avant d’envoyer.', en: 'Write a message before sending.' });
+      else if (code === 'need_played') msg = pick({ fr: 'Il faut avoir joué au moins une partie pour signaler un bug.', en: 'You need to have played at least one game to report a bug.' });
+      else if (code === 'unknown') msg = pick({ fr: 'Le bot n’a pas reconnu le signalement. Recharge le plugin Uno, puis réessaie.', en: 'The bot did not recognize the report. Reload the Uno plugin, then try again.' });
+      else msg = pick({ fr: 'Envoi impossible. Réessaie dans un instant.', en: 'Could not send. Try again in a moment.' });
+      setBugStatus(msg, true);
+    }
+
+    function renderBugThumbs(overlay) {
+      var host = overlay && overlay.querySelector('[data-ouno-bug-thumbs]');
+      if (!host) return;
+      var list = overlay.__ounoBugImages || [];
+      host.innerHTML = list.map(function (item, i) {
+        var src = escHtml(item.preview || item.url || '');
+        return '<div class="ouno-bug__thumb">' +
+          (src ? '<img src="' + src + '" alt="">' : '') +
+          '<button type="button" data-ouno-bug-del="' + i + '" aria-label="' + escHtml(pick({ fr: 'Retirer', en: 'Remove' })) + '">×</button></div>';
+      }).join('');
+      var attach = overlay.querySelector('.ouno-bug__attach');
+      var fileInp = overlay.querySelector('[data-ouno-bug-file]');
+      if (attach) attach.classList.toggle('ouno-bug__attach--off', list.length >= BUG_IMAGE_MAX);
+      if (fileInp) fileInp.disabled = list.length >= BUG_IMAGE_MAX;
+    }
+
+    function addBugImage(orbit, overlay, file) {
+      if (!file) return;
+      var list = overlay.__ounoBugImages || [];
+      if (list.length >= BUG_IMAGE_MAX) {
+        setBugStatus(pick({ fr: 'Maximum 3 images.', en: 'Maximum 3 images.' }), true);
+        return;
+      }
+      if (!isLikelyImageFile(file)) {
+        setBugStatus(pick({ fr: 'Seules les images sont acceptées.', en: 'Only images are accepted.' }), true);
+        return;
+      }
+      if (file.size > BUG_IMAGE_BYTES) {
+        setBugStatus(pick({ fr: 'Image trop lourde (16 Mo max).', en: 'Image too large (16 MB max).' }), true);
+        return;
+      }
+      if (!isOrbitAccount(orbit)) {
+        setBugStatus(pick({ fr: 'Connecte-toi avec ton compte pour joindre une image.', en: 'Sign in with your account to attach an image.' }), true);
+        return;
+      }
+      var item = { preview: '', url: '', uploading: true };
+      try { item.preview = URL.createObjectURL(file); } catch (ePrev) { /* ignore */ }
+      list.push(item);
+      overlay.__ounoBugImages = list;
+      renderBugThumbs(overlay);
+      setBugStatus(pick({ fr: 'Envoi de l’image…', en: 'Uploading image…' }), false);
+      prepareBugImage(file).then(function (ready) {
+        if (ready.size > BUG_IMAGE_BYTES) throw new Error('too_large');
+        return uploadBugImage(orbit, ready);
+      }).then(function (url) {
+        item.url = url;
+        item.uploading = false;
+        renderBugThumbs(overlay);
+        setBugStatus('', false);
+      }).catch(function (err) {
+        var msg = String((err && err.message) || err || '').toLowerCase();
+        var idx = list.indexOf(item);
+        if (idx >= 0) list.splice(idx, 1);
+        if (item.preview) try { URL.revokeObjectURL(item.preview); } catch (eR) { /* ignore */ }
+        renderBugThumbs(overlay);
+        if (msg === 'not_identified') setBugStatus(pick({ fr: 'Connecte-toi avec ton compte pour joindre une image.', en: 'Sign in with your account to attach an image.' }), true);
+        else if (msg === 'timeout') setBugStatus(pick({ fr: 'Délai dépassé pour l’image.', en: 'Image upload timed out.' }), true);
+        else if (msg.indexOf('too_large') >= 0 || msg.indexOf('413') >= 0) setBugStatus(pick({ fr: 'Image trop lourde (16 Mo max).', en: 'Image too large (16 MB max).' }), true);
+        else if (msg.indexOf('invalid_type') >= 0 || msg.indexOf('415') >= 0) setBugStatus(pick({ fr: 'Format non lu. Choisis une photo JPG ou PNG, ou une capture d’écran.', en: 'Format not supported. Pick a JPG or PNG, or a screenshot.' }), true);
+        else setBugStatus(pick({ fr: 'Impossible d’envoyer l’image.', en: 'Could not upload the image.' }), true);
+      });
+    }
+
+    function openBugModal(orbit, buffer) {
+      if (!orbit || !buffer) return;
+      closeBugModal();
+      var canAttach = isOrbitAccount(orbit);
+      var overlay = document.createElement('div');
+      overlay.id = 'ouno-bug';
+      overlay.className = 'ouno-bug';
+      overlay.__ounoBugImages = [];
+      overlay.innerHTML =
+        '<div class="ouno-bug__box" role="dialog" aria-modal="true" aria-label="' + escHtml(pick({ fr: 'Signaler un bug', en: 'Report a bug' })) + '">' +
+          '<div class="ouno-bug__head">' +
+            '<h3>🐞 ' + escHtml(pick({ fr: 'Signaler un bug', en: 'Report a bug' })) + '</h3>' +
+            '<button type="button" class="ouno-bug__x" data-ouno-bug-close aria-label="' + escHtml(pick({ fr: 'Fermer', en: 'Close' })) + '">✕</button>' +
+          '</div>' +
+          '<form class="ouno-bug__body" data-ouno-bug-form>' +
+            '<p class="ouno-bug__hint">' + escHtml(pick({
+              fr: 'Décris ce qui ne va pas (quand, où, ce que tu attendais). L’équipe le reçoit sans passer par le tchat.',
+              en: 'Describe what went wrong (when, where, what you expected). The team receives it without going through chat.',
+            })) + '</p>' +
+            '<textarea maxlength="350" rows="5" required placeholder="' + escHtml(pick({
+              fr: 'Ex. : les cartes du +2 arrivent trop tôt…',
+              en: 'E.g. the +2 cards arrive too early…',
+            })) + '"></textarea>' +
+            (canAttach
+              ? ('<label class="ouno-bug__attach">' +
+                  '<input type="file" accept="image/*" data-ouno-bug-file>' +
+                  '📎 ' + escHtml(pick({ fr: 'Joindre une image', en: 'Attach an image' })) +
+                '</label>' +
+                '<p class="ouno-bug__note">' + escHtml(pick({
+                  fr: 'Jusqu’à 3 images (jpg, png, gif, webp). Sur téléphone, préfère une capture d’écran ou une photo enregistrée en JPG.',
+                  en: 'Up to 3 images (jpg, png, gif, webp). On a phone, prefer a screenshot or a JPG photo.',
+                })) + '</p>' +
+                '<div class="ouno-bug__thumbs" data-ouno-bug-thumbs></div>')
+              : ('<p class="ouno-bug__note">' + escHtml(pick({
+                  fr: 'Pour joindre une capture d’écran, connecte-toi avec ton compte EntreNous.',
+                  en: 'To attach a screenshot, sign in with your EntreNous account.',
+                })) + '</p>')) +
+            '<p class="ouno-bug__status" data-ouno-bug-status hidden></p>' +
+            '<button type="submit" class="ouno-bug__send" data-ouno-bug-send>' + escHtml(pick({ fr: 'Envoyer', en: 'Send' })) + '</button>' +
+          '</form>' +
+        '</div>';
+      overlay.addEventListener('click', function (ev) {
+        if (ev.target === overlay || (ev.target.closest && ev.target.closest('[data-ouno-bug-close]'))) {
+          closeBugModal();
+          return;
+        }
+        var del = ev.target && ev.target.closest ? ev.target.closest('[data-ouno-bug-del]') : null;
+        if (!del) return;
+        var idx = Number(del.getAttribute('data-ouno-bug-del'));
+        var list = overlay.__ounoBugImages || [];
+        if (idx >= 0 && idx < list.length) {
+          if (list[idx].preview) try { URL.revokeObjectURL(list[idx].preview); } catch (eRev) { /* ignore */ }
+          list.splice(idx, 1);
+          renderBugThumbs(overlay);
+        }
+      });
+      var fileInp = overlay.querySelector('[data-ouno-bug-file]');
+      if (fileInp) {
+        fileInp.addEventListener('change', function () {
+          var file = fileInp.files && fileInp.files[0];
+          if (!file) return;
+          copyPickedFile(file).then(function (copied) {
+            try { fileInp.value = ''; } catch (eClr) { /* ignore */ }
+            addBugImage(orbit, overlay, copied);
+          }).catch(function () {
+            try { fileInp.value = ''; } catch (eClr2) { /* ignore */ }
+            setBugStatus(pick({ fr: 'Impossible de lire l’image.', en: 'Could not read the image.' }), true);
+          });
+        });
+      }
+      overlay.querySelector('[data-ouno-bug-form]').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var ta = overlay.querySelector('textarea');
+        var text = ta ? String(ta.value || '').trim() : '';
+        if (!text) {
+          setBugStatus(pick({ fr: 'Écris un message avant d’envoyer.', en: 'Write a message before sending.' }), true);
+          return;
+        }
+        var imgs = (overlay.__ounoBugImages || []).filter(function (x) { return x && x.url && !x.uploading; });
+        if ((overlay.__ounoBugImages || []).some(function (x) { return x && x.uploading; })) {
+          setBugStatus(pick({ fr: 'Attends la fin de l’envoi de l’image…', en: 'Wait until the image upload finishes…' }), true);
+          return;
+        }
+        var btn = overlay.querySelector('[data-ouno-bug-send]');
+        if (btn) btn.disabled = true;
+        setBugStatus(pick({ fr: 'Envoi…', en: 'Sending…' }), false);
+        if (bugPending && bugPending.timer) clearTimeout(bugPending.timer);
+        bugPending = {
+          timer: setTimeout(function () { applyBugResult(false, 'timeout'); }, 8000),
+        };
+        var extra = imgs.length ? { images: imgs.map(function (x) { return x.url; }).join(',') } : null;
+        sendCmd(orbit, buffer, 'bug', text.slice(0, 350), extra);
+      });
+      bugEscHandler = function (ev) {
+        if (ev.key === 'Escape') closeBugModal();
+      };
+      document.addEventListener('keydown', bugEscHandler);
+      document.body.appendChild(overlay);
+      var taFocus = overlay.querySelector('textarea');
+      if (taFocus) try { taFocus.focus(); } catch (e5) { /* ignore */ }
+    }
+
     function renderDomPanel(orbit, root) {
       var buffer = orbit.state.active();
       var on = isUnoChannel(orbit, buffer);
@@ -2843,6 +3271,7 @@
         if (act === 'view-split') { headMenuOpen = false; setViewMode(orbit, VIEW_SPLIT); return; }
         if (act === 'view-chat') { headMenuOpen = false; setViewMode(orbit, VIEW_CHAT); return; }
         if (act === 'help') { headMenuOpen = false; modalKind = 'help'; emit(); return; }
+        if (act === 'bug') { headMenuOpen = false; modalKind = ''; emit(); openBugModal(orbit, buffer); return; }
         if (act === 'rules') { headMenuOpen = false; modalKind = 'rules'; emit(); return; }
         if (act === 'settings') { headMenuOpen = false; modalKind = 'settings'; emit(); return; }
         if (act === 'card-normal') { try { orbit.storage.set(STORAGE_CARD, 'normal'); } catch (e) {} emit(); return; }
