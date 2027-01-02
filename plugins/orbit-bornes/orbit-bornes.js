@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 37;
+  var BORNES_VER = 38;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -2236,7 +2236,7 @@
         });
       }).join('');
 
-      var canAct = myTurn && !game.awaitDraw && !drawPending();
+      var canAct = myTurn && !game.awaitDraw && !drawPending() && !fxBusy();
       var canDraw = myTurn && game.awaitDraw;
       if (selectedIndex >= 0 && (!hand || hand[selectedIndex] !== selectedCard)) {
         selectedCard = '';
@@ -2274,7 +2274,7 @@
             en: 'Draw from the deck, or click the discard pile.'
           })
           : pick({ fr: 'Clique la pioche pour tirer une carte.', en: 'Click the deck to draw a card.' })) + '</p>';
-      } else if (myTurn && drawPending()) {
+      } else if (myTurn && (drawPending() || fxBusy())) {
         actions = '<p class="obn-hint">' + escHtml(pick({
           fr: 'Tu pioches. La carte entre dans ta main avant de jouer.',
           en: 'You draw. The card enters your hand before you play.'
@@ -2314,7 +2314,7 @@
 
       var meHtml = '';
       if (mine && mePlayer) {
-        var shownMe = heldDraw
+        var shownMe = (heldDraw || drawPending())
           ? Object.assign({}, mePlayer, { count: hand.length })
           : mePlayer;
         meHtml = '<div class="obn-me">' + playerCardHtml(shownMe, {
@@ -3446,7 +3446,17 @@
     function drawPending() {
       if (heldDraw) return true;
       if (moveFx && moveFx.kind === 'draw') return true;
-      return fxQueue.some(function (item) { return item && item.kind === 'draw'; });
+      if (fxQueue.some(function (item) { return item && item.kind === 'draw'; })) return true;
+      if (!pluginOrbit || !pluginOrbit.state || !pluginOrbit.state.active) return false;
+      var channel = pluginOrbit.state.active();
+      if (!channel) return false;
+      var me = playerOf(getChannelState(channel), myNick(pluginOrbit));
+      if (!me) return false;
+      return Number(me.count || 0) > visibleHand(channel).length;
+    }
+
+    function fxBusy() {
+      return !!(moveFx || fxQueue.length);
     }
 
     function queueFx(fx) {
