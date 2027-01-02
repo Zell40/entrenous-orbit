@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 35;
+  var BORNES_VER = 36;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -832,6 +832,12 @@
       var nick = tagVal(tags, '+lastnick');
       var target = tagVal(tags, '+target');
       if ((act !== 'play' && act !== 'throw') || !card || !nick) return;
+      var me = String(myNick(pluginOrbit) || '').toLowerCase();
+      if (act === 'play' && HAZARDS[card] && target &&
+          String(target).toLowerCase() === me &&
+          String(nick).toLowerCase() !== me) {
+        return;
+      }
       if (prev.lastAct === act && prev.last === card &&
           String(prev.lastNick || '').toLowerCase() === String(nick).toLowerCase() &&
           String(prev.target || '') === String(target || '')) {
@@ -1202,13 +1208,12 @@
             String(victim).toLowerCase() === String(me || '').toLowerCase() &&
             String(actor || '').toLowerCase() !== String(me || '').toLowerCase();
           var mine = playerOf(getChannelState(channel), me);
-          var landed = hitMe && mine && (played === 'MaxSpeed' ? mine.limited : mine.status === played);
-          if (landed) {
+          if (hitMe) {
             if (!heldHit) {
               heldHit = {
                 card: played,
-                status: played === 'MaxSpeed' ? (mine.status || 'GreenLight') : 'GreenLight',
-                limited: played === 'MaxSpeed' ? false : !!mine.limited
+                status: (mine && mine.status) || 'GreenLight',
+                limited: !!(mine && mine.limited)
               };
             }
             queueFx({
@@ -3423,7 +3428,10 @@
     }
 
     function sameFx(a, b) {
-      if (!a || !b || a.kind !== b.kind || a.card !== b.card) return false;
+      if (!a || !b || a.card !== b.card) return false;
+      var place = { play: 1, hit: 1, throw: 1 };
+      if (place[a.kind] && place[b.kind] && a.kind !== 'throw' && b.kind !== 'throw') return true;
+      if (a.kind !== b.kind) return false;
       if (a.kind === 'draw' || a.kind === 'hit') return true;
       return String(a.nick || '') === String(b.nick || '');
     }
@@ -3498,6 +3506,7 @@
       if (closeup && elapsed < holdMs) {
         var show = document.createElement('div');
         show.className = 'obn-fly__show';
+        show.style.animationDelay = (-elapsed / 1000) + 's';
         show.innerHTML = cardHtml(moveFx.card, { hero: true });
         var label = document.createElement('div');
         label.className = 'obn-fly__label';
