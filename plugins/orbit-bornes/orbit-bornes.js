@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 31;
+  var BORNES_VER = 32;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -100,6 +100,7 @@
     var heldDraw = '';
     var heldHit = null;
     var heldPlace = null;
+    var arenaPad = { top: 0, left: 0, right: 0 };
 
     function clearChoice() {
       selectedCard = '';
@@ -414,7 +415,7 @@
       var split = document.body.classList.contains('obn-split');
       if (!full && !split) {
         clearPanelBox(root, main);
-        fitArena(root);
+        fitArena(root, true);
         fitHand(root);
         return;
       }
@@ -466,7 +467,7 @@
         root.style.setProperty('width', '100%', 'important');
         root.style.setProperty('margin', '0', 'important');
         root.style.setProperty('z-index', '40', 'important');
-        fitArena(root);
+        fitArena(root, true);
         fitHand(root);
         return;
       }
@@ -485,7 +486,7 @@
         root.style.setProperty('max-height', h + 'px', 'important');
         root.style.setProperty('width', '100%', 'important');
       }
-      fitArena(root);
+      fitArena(root, true);
       fitHand(root);
     }
 
@@ -1056,6 +1057,7 @@
           moveFx = null;
           fxQueue = [];
           heldDraw = '';
+          arenaPad = { top: 0, left: 0, right: 0 };
           patchChannel(channel, Object.assign(defaultState(), {
             phase: 'join',
             mode: 'join',
@@ -1197,6 +1199,7 @@
           heldPlace = null;
           moveFx = null;
           fxQueue = [];
+          arenaPad = { top: 0, left: 0, right: 0 };
           setHand(channel, []);
           var ended = getChannelState(channel);
           var endSecs = Number(tagVal(tags, '+secs') || 0);
@@ -2169,9 +2172,9 @@
           playable: canDraw && game.fromdisc
         })
         : '<div class="obn-card obn-card--hero obn-card--empty" aria-hidden="true"></div>';
-      var lastNote = game.last
-        ? '<p class="obn-lastnote">' + escHtml(playToast(game.lastAct || 'play', game.lastNick, game.last, game.target)) + '</p>'
-        : '';
+      var lastNote = '<p class="obn-lastnote">' + (game.last
+        ? escHtml(playToast(game.lastAct || 'play', game.lastNick, game.last, game.target))
+        : '') + '</p>';
 
       var actions = '';
       if (canDraw) {
@@ -2245,11 +2248,14 @@
                 discard +
               '</div>' +
             '</div>' +
-            lastNote +
-            (left ? '<div class="obn-clockline">' + escHtml(pick({ fr: 'Temps pour jouer', en: 'Time to play' })) +
-              ' · ' + left + 's</div>' : '') +
-            (game.block ? '<div class="obn-block" role="status">' + escHtml(game.block) + '</div>' : '') +
-            actions +
+            '<div class="obn-status">' +
+              lastNote +
+              '<div class="obn-clockline">' + (left
+                ? escHtml(pick({ fr: 'Temps pour jouer', en: 'Time to play' })) + ' · ' + left + 's'
+                : '') + '</div>' +
+              (game.block ? '<div class="obn-block" role="status">' + escHtml(game.block) + '</div>' : '') +
+              '<div class="obn-actions">' + actions + '</div>' +
+            '</div>' +
           '</div>' +
         '</div>' +
         '<div class="obn-handwrap">' +
@@ -2263,12 +2269,13 @@
         '</div>';
     }
 
-    function fitArena(root) {
+    function fitArena(root, fresh) {
       var arena = root && root.querySelector('.obn-arena');
       var felt = arena && arena.querySelector('.obn-felt');
       if (!arena || !felt) return;
       var box = arena.getBoundingClientRect();
       if (!box.height) return;
+      if (fresh) arenaPad = { top: 0, left: 0, right: 0 };
       var padTop = 10;
       var padLeft = 10;
       var padRight = 10;
@@ -2280,9 +2287,12 @@
       var right = arena.querySelector('.obn-seat--right');
       if (left) padLeft = Math.max(padLeft, Math.ceil(left.getBoundingClientRect().right - box.left + 10));
       if (right) padRight = Math.max(padRight, Math.ceil(box.right - right.getBoundingClientRect().left + 10));
-      felt.style.paddingTop = padTop + 'px';
-      felt.style.paddingLeft = padLeft + 'px';
-      felt.style.paddingRight = padRight + 'px';
+      arenaPad.top = Math.max(arenaPad.top, padTop);
+      arenaPad.left = Math.max(arenaPad.left, padLeft);
+      arenaPad.right = Math.max(arenaPad.right, padRight);
+      felt.style.paddingTop = arenaPad.top + 'px';
+      felt.style.paddingLeft = arenaPad.left + 'px';
+      felt.style.paddingRight = arenaPad.right + 'px';
     }
 
     function fitHand(root) {
@@ -2499,7 +2509,11 @@
         '.obn-card--empty{background:rgba(255,255,255,.06);border-style:dashed;border-color:rgba(255,255,255,.28);box-shadow:none}',
         '.obn-card--play{outline:3px solid #fbbf24}',
         '.obn-card--on{transform:translateY(-14px) scale(1.06);outline:4px solid #fde68a;box-shadow:0 0 0 5px rgba(253,230,138,.5),0 16px 24px rgba(0,0,0,.42);z-index:3}',
-        '.obn-lastnote{font-size:1.15rem;font-weight:900;color:#fde68a}',
+        '.obn-status{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.28rem;width:min(42rem,100%);min-height:8.4rem}',
+        '.obn-lastnote{font-size:1.15rem;font-weight:900;color:#fde68a;min-height:1.4rem}',
+        '.obn-clockline{min-height:1.15rem}',
+        '.obn-actions{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.35rem;width:100%;min-height:5.1rem}',
+        '.obn-hint{min-height:2.5rem}',
         '.obn-fly__label{font-size:1.45rem;line-height:1.2}',
         '.obn-card--dim{opacity:.82;filter:saturate(.9)}',
         '.obn-card--drag{opacity:.35}',
