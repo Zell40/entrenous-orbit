@@ -5,7 +5,7 @@
 (function () {
   'use strict';
 
-  var HP_VER = 9;
+  var HP_VER = 10;
   var HP = '+hp';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -478,6 +478,56 @@
     return Math.max(0, Math.ceil((game.deadline - Date.now()) / 1000));
   }
 
+  function remainingMs(game) {
+    if (!game || !game.deadline) return 0;
+    return Math.max(0, game.deadline - Date.now());
+  }
+
+  function watchAngle(game) {
+    var left = remainingMs(game) / 1000;
+    var onDial = left % 60;
+    return ((60 - onDial) % 60) * 6;
+  }
+
+  function watchHtml(game, size) {
+    var left = remainingOf(game);
+    if (!left) return '';
+    var ticks = '';
+    for (var i = 0; i < 60; i++) {
+      ticks += '<i class="ohp-watch__tick' + (i % 5 === 0 ? ' ohp-watch__tick--maj' : '') +
+        '" style="transform:rotate(' + (i * 6) + 'deg)"></i>';
+    }
+    var urgent = left <= 10 ? ' ohp-watch--urgent' : '';
+    return '<div class="ohp-watch ohp-watch--' + size + urgent + '" role="timer" aria-label="' +
+      left + ' secondes restantes">' +
+      '<div class="ohp-watch__crown" aria-hidden="true"></div>' +
+      '<div class="ohp-watch__case">' +
+      '<div class="ohp-watch__face">' + ticks +
+      '<span class="ohp-watch__n ohp-watch__n--12">XII</span>' +
+      '<span class="ohp-watch__n ohp-watch__n--3">III</span>' +
+      '<span class="ohp-watch__n ohp-watch__n--9">IX</span>' +
+      '<i class="ohp-watch__hand" style="transform:rotate(' + watchAngle(game).toFixed(1) + 'deg)"></i>' +
+      '<b class="ohp-watch__hub"></b>' +
+      '<em class="ohp-watch__sec">' + left + '</em>' +
+      '</div></div></div>';
+  }
+
+  function updateWatch(root, game) {
+    if (!root) return;
+    var left = remainingOf(game);
+    var watches = root.querySelectorAll('.ohp-watch');
+    for (var i = 0; i < watches.length; i++) {
+      var watch = watches[i];
+      watch.hidden = !left;
+      watch.classList.toggle('ohp-watch--urgent', left > 0 && left <= 10);
+      watch.setAttribute('aria-label', left ? left + ' secondes restantes' : 'Temps écoulé');
+      var hand = watch.querySelector('.ohp-watch__hand');
+      if (hand) hand.style.transform = 'rotate(' + watchAngle(game).toFixed(1) + 'deg)';
+      var sec = watch.querySelector('.ohp-watch__sec');
+      if (sec) sec.textContent = left ? String(left) : '';
+    }
+  }
+
   function handleHpEvent(channel, tags) {
     if (tagVal(tags, HP) !== 'v1') return;
     var ev = tagVal(tags, EV);
@@ -889,7 +939,35 @@
       '.ohp-head__btn--on{background:rgba(232,197,71,.38)}',
       '.ohp-head__btn svg{width:18px;height:18px;display:block}',
       '.ohp-toast{flex:1;min-width:0;opacity:.9;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}',
-      '.ohp-clock{font-variant-numeric:tabular-nums;background:#2a1c0a;border:1px solid #c9a227;border-radius:999px;padding:.15rem .55rem;color:#f1c40f;flex:0 0 auto}',
+      '.ohp-watch{position:relative;flex:0 0 auto;display:inline-flex;flex-direction:column;align-items:center;color:#3b2410}',
+      '.ohp-watch[hidden]{display:none!important}',
+      '.ohp-watch--sm{width:44px}',
+      '.ohp-watch--lg{width:min(42vw,9.5rem);margin:0 auto .35rem}',
+      'body.ohp-full .ohp-watch--lg,body.ohp-split .ohp-watch--lg{width:min(36vw,11.5rem)}',
+      'body.ohp-full .ohp-watch--lg .ohp-watch__n,body.ohp-split .ohp-watch--lg .ohp-watch__n{font-size:.78rem}',
+      'body.ohp-full .ohp-watch--lg .ohp-watch__sec,body.ohp-split .ohp-watch--lg .ohp-watch__sec{font-size:1.25rem}',
+      '.ohp-watch__crown{width:22%;height:.38rem;border:2px solid #e8c547;border-bottom:0;border-radius:7px 7px 0 0;background:linear-gradient(#f6e2a0,#b8860b);box-shadow:0 0 0 1px #6b4a12}',
+      '.ohp-watch__case{width:100%;aspect-ratio:1/1;border-radius:50%;padding:7%;background:radial-gradient(circle at 35% 30%,#f3de9a,#c9a227 42%,#7a5410 78%,#3d2708);box-shadow:0 0 0 2px #5a3b10,0 8px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.35)}',
+      '.ohp-watch__face{position:relative;width:100%;height:100%;border-radius:50%;background:radial-gradient(circle at 50% 42%,#fff6dc,#f0ddb0 62%,#d7be86);box-shadow:inset 0 0 0 2px #8a6420,inset 0 8px 16px rgba(90,50,10,.18);overflow:hidden}',
+      '.ohp-watch__tick{position:absolute;left:50%;top:50%;width:1px;height:44%;margin:-44% 0 0 -.5px;background:linear-gradient(#7a5410 0 14%,transparent 14%);transform-origin:50% 100%;opacity:.7}',
+      '.ohp-watch__tick--maj{width:2px;margin-left:-1px;background:linear-gradient(#5c3a12 0 22%,transparent 22%);opacity:1}',
+      '.ohp-watch__n{position:absolute;font-size:.62rem;font-weight:800;letter-spacing:.02em;color:#5c3a12;line-height:1}',
+      '.ohp-watch__n--12{top:12%;left:50%;transform:translateX(-50%)}',
+      '.ohp-watch__n--3{right:11%;top:50%;transform:translateY(-50%)}',
+      '.ohp-watch__n--9{left:12%;top:50%;transform:translateY(-50%)}',
+      '.ohp-watch--sm .ohp-watch__n,.ohp-watch--sm .ohp-watch__tick{display:none}',
+      '.ohp-watch--sm .ohp-watch__crown{height:.28rem}',
+      '.ohp-watch__hand{position:absolute;left:50%;bottom:50%;width:3px;height:34%;margin-left:-1.5px;background:linear-gradient(#7a1f1f,#c9a227);border-radius:3px 3px 1px 1px;transform-origin:50% 100%;box-shadow:0 0 0 1px rgba(90,40,10,.25);transition:transform .2s linear}',
+      '.ohp-watch--sm .ohp-watch__hand{width:2px;margin-left:-1px;height:32%}',
+      '.ohp-watch__hub{position:absolute;left:50%;top:50%;width:9%;height:9%;margin:-4.5% 0 0 -4.5%;border-radius:50%;background:#c9a227;box-shadow:0 0 0 2px #5c3a12;z-index:2}',
+      '.ohp-watch__sec{position:absolute;left:50%;bottom:14%;transform:translateX(-50%);font-style:normal;font-size:1.05rem;font-weight:800;color:#5c3a12;font-variant-numeric:tabular-nums;letter-spacing:.02em}',
+      '.ohp-watch--sm .ohp-watch__sec{bottom:16%;font-size:.68rem}',
+      '.ohp-watch--urgent .ohp-watch__hand{background:linear-gradient(#7f1d1d,#ef4444)}',
+      '.ohp-watch--urgent .ohp-watch__sec{color:#9f1239}',
+      '.ohp-watch--urgent .ohp-watch__case{box-shadow:0 0 0 2px #9f1239,0 8px 18px rgba(0,0,0,.35)}',
+      '@media (prefers-reduced-motion:reduce){.ohp-watch__hand{transition:none}}',
+      '.ohp-card--timed{display:flex;flex-direction:column;align-items:stretch}',
+      '.ohp-card--timed .ohp-watch--lg{order:-1}',
       '.ohp-houses{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.35rem;padding:.5rem .75rem .35rem;flex:0 0 auto}',
       '.ohp-house{border-radius:8px;padding:.25rem .4rem;text-align:center;font-size:11px;border:1px solid transparent}',
       '.ohp-house b{display:block;font-size:14px}',
@@ -995,14 +1073,17 @@
       stage = '<div class="ohp-card ohp-idle"><div>🎓 Rejoins la partie pour recevoir ta maison.</div>' +
         '<button class="ohp-btn" data-act="rejoindre">🎩 Rejoindre</button></div>';
     } else if (game.phase === 'question') {
-      stage = '<div class="ohp-card"><p class="ohp-q">❓ ' + escHtml(game.q || 'Question en cours…') + '</p>' +
+      stage = '<div class="ohp-card ohp-card--timed">' + watchHtml(game, 'lg') +
+        '<p class="ohp-q">❓ ' + escHtml(game.q || 'Question en cours…') + '</p>' +
         '<div class="ohp-row"><input data-role="answer" placeholder="Ta réponse…" maxlength="80"/>' +
         '<button class="ohp-btn" data-act="reponse">Répondre</button></div></div>';
     } else if (game.phase === 'spell') {
-      stage = '<div class="ohp-card"><p class="ohp-q">✨ Lance exactement : <b>' + escHtml(game.inc) + '</b></p>' +
+      stage = '<div class="ohp-card ohp-card--timed">' + watchHtml(game, 'lg') +
+        '<p class="ohp-q">✨ Lance exactement : <b>' + escHtml(game.inc) + '</b></p>' +
         '<button class="ohp-btn" data-act="lancer">Lancer ' + escHtml(game.inc) + '</button></div>';
     } else if (game.phase === 'duel') {
-      stage = '<div class="ohp-card"><p class="ohp-q">⚔️ ' + escHtml(game.p1) + ' vs ' + escHtml(game.p2) + '</p>' +
+      stage = '<div class="ohp-card ohp-card--timed">' + watchHtml(game, 'lg') +
+        '<p class="ohp-q">⚔️ ' + escHtml(game.p1) + ' vs ' + escHtml(game.p2) + '</p>' +
         '<div class="ohp-spells">' +
         '<button class="ohp-btn" data-act="choisir" data-spell="Expelliarmus">Expelliarmus</button>' +
         '<button class="ohp-btn" data-act="choisir" data-spell="Stupefy">Stupefy</button>' +
@@ -1021,7 +1102,7 @@
       '<div class="ohp-head"><span class="ohp-head__title">⚡ Poudlard</span>' +
       '<span class="ohp-head__badge">' + escHtml(phaseBadge(game)) + '</span>' +
       '<span class="ohp-toast">' + escHtml(game.toast || '') + '</span>' +
-      (left ? '<span class="ohp-clock">' + left + 's</span>' : '') +
+      watchHtml(game, 'sm') +
       viewBtns(mode) +
       '</div>' +
       '<div class="ohp-houses">' + houseBlock(game.houses) + '</div>' +
@@ -1156,15 +1237,15 @@
       if (!root || root.hidden) return;
       var buf = orbit.state.active();
       if (!buf || !isHpChannel(orbit, buf)) return;
-      var left = remainingOf(getChannelState(buf));
-      var clock = root.querySelector('.ohp-clock');
-      if (clock) {
-        clock.textContent = left ? left + 's' : '';
-        clock.hidden = !left;
+      var game = getChannelState(buf);
+      var left = remainingOf(game);
+      if (root.querySelector('.ohp-watch')) {
+        updateWatch(root, game);
+        if (!left) syncDom();
         return;
       }
       if (left) syncDom();
-    }, 250);
+    }, 200);
 
     orbit.addCommand('jouer', {
       help: 'Lancer une partie Harry Potter',

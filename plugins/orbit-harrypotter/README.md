@@ -47,15 +47,16 @@ Le bot envoie l’état de la partie en **TAGMSG IRCv3** (`+hp=v1`, `+ev=…`) s
 | `score` / `state_sync` | scores + phase (`!etat`) |
 | `ambiance` / `mimsy` | PNJ (tags seulement si `quietChannel`) |
 
+Pendant une question, un sort ou un duel, une **montre à gousset** à aiguille indique le temps restant (chiffres romains, secondes au centre). En mode tchat seul, la petite montre reste dans la barre du haut.
+
 Les temps forts (Choixpeau → maison, SANICK, sort réussi, duel, coupe) déclenchent un **calque plein écran**. Le Choixpeau hésite puis annonce la maison, puis la baguette métamorphose le nick. `prefers-reduced-motion` raccourcit l’animation.
 
-## Développement local (Windows)
+## Développement local (WSL)
 
-```powershell
-New-Item -ItemType Directory -Force -Path "C:\Users\famil\orbit\public\plugins\third\orbit-harrypotter"
-New-Item -ItemType SymbolicLink -Force `
-  -Path "C:\Users\famil\orbit\public\plugins\third\orbit-harrypotter\orbit-harrypotter.js" `
-  -Target "C:\Users\famil\entrenous-orbit\plugins\orbit-harrypotter\orbit-harrypotter.js"
+```bash
+mkdir -p /home/zell/orbit/public/plugins/third/orbit-harrypotter
+ln -sfn /home/zell/entrenous-orbit/plugins/orbit-harrypotter/orbit-harrypotter.js \
+  /home/zell/orbit/public/plugins/third/orbit-harrypotter/orbit-harrypotter.js
 ```
 
-Ajouter le plugin dans la config locale Orbit, puis `npm run dev`.
+Ajouter le plugin dans la config locale Orbit, puis `npm run dev` dans `/home/zell/orbit`.
