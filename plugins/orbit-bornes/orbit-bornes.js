@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 36;
+  var BORNES_VER = 37;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -823,6 +823,23 @@
       });
     }
 
+    function holdPlacement(prev, act, card, nick, target) {
+      if (heldPlace || !prev || (act !== 'play' && act !== 'throw') || !card || !nick) return;
+      heldPlace = {
+        act: act,
+        card: card,
+        nick: nick,
+        target: target || '',
+        discard: prev.discard || '',
+        players: (prev.players || []).map(function (p) {
+          return Object.assign({}, p, {
+            bottes: (p.bottes || []).slice(),
+            miles: (p.miles || []).slice()
+          });
+        })
+      };
+    }
+
     function notePlacement(prev, tags, ev) {
       if (ev === 'state_sync' || !prev) return;
       var mode = tagVal(tags, '+mode') || prev.mode || '';
@@ -843,19 +860,7 @@
           String(prev.target || '') === String(target || '')) {
         return;
       }
-      heldPlace = {
-        act: act,
-        card: card,
-        nick: nick,
-        target: target,
-        discard: prev.discard || '',
-        players: (prev.players || []).map(function (p) {
-          return Object.assign({}, p, {
-            bottes: (p.bottes || []).slice(),
-            miles: (p.miles || []).slice()
-          });
-        })
-      };
+      holdPlacement(prev, act, card, nick, target);
       queueFx({
         kind: act === 'throw' ? 'throw' : 'play',
         card: card,
@@ -1207,7 +1212,9 @@
           var hitMe = ev === 'play' && HAZARDS[played] && victim &&
             String(victim).toLowerCase() === String(me || '').toLowerCase() &&
             String(actor || '').toLowerCase() !== String(me || '').toLowerCase();
-          var mine = playerOf(getChannelState(channel), me);
+          var beforePlay = getChannelState(channel);
+          var mine = playerOf(beforePlay, me);
+          if (!hitMe) holdPlacement(beforePlay, ev, played, actor, victim);
           if (hitMe) {
             if (!heldHit) {
               heldHit = {
@@ -2599,10 +2606,10 @@
         '.obn-card--play{outline:3px solid #fbbf24}',
         '.obn-card--on{transform:translateY(-14px) scale(1.06);outline:4px solid #fde68a;box-shadow:0 0 0 5px rgba(253,230,138,.5),0 16px 24px rgba(0,0,0,.42);z-index:3}',
         '.obn-status{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.28rem;width:min(42rem,100%);min-height:8.4rem}',
-        '.obn-lastnote{font-size:1.15rem;font-weight:900;color:#fde68a;min-height:1.4rem}',
-        '.obn-clockline{min-height:1.15rem}',
-        '.obn-actions{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.35rem;width:100%;min-height:5.1rem}',
-        '.obn-hint{min-height:2.5rem}',
+        '.obn-lastnote{font-size:1.15rem;font-weight:900;color:#fde68a;height:2.7rem;line-height:1.3;overflow:hidden}',
+        '.obn-clockline{height:1.15rem;line-height:1.15rem}',
+        '.obn-actions{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:.35rem;width:100%;height:5.1rem}',
+        '.obn-hint{height:2.5rem;overflow:hidden}',
         '.obn-fly__label{font-size:1.45rem;line-height:1.2}',
         '.obn-card--dim{opacity:.82;filter:saturate(.9)}',
         '.obn-card--drag{opacity:.35}',
