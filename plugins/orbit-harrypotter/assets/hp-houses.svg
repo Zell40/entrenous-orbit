@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 90" role="img" aria-label="Maisons">
+  <g stroke="#c9a227" stroke-width="2">
+    <path d="M18 12 h52 l-6 62 l-20 12 l-20-12 z" fill="#740001"/>
+    <path d="M96 12 h52 l-6 62 l-20 12 l-20-12 z" fill="#1a472a"/>
+    <path d="M174 12 h52 l-6 62 l-20 12 l-20-12 z" fill="#946b2d"/>
+    <path d="M252 12 h52 l-6 62 l-20 12 l-20-12 z" fill="#0e1a40"/>
+  </g>
+  <g fill="#f8e7c0" font-family="Georgia, serif" font-size="18" font-weight="700" text-anchor="middle">
+    <text x="44" y="52">G</text>
+    <text x="122" y="52">S</text>
+    <text x="200" y="52">P</text>
+    <text x="278" y="52">R</text>
+  </g>
+</svg>

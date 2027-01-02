@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 280" role="img" aria-label="Château">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1a1208"/>
+      <stop offset="1" stop-color="#3d2208"/>
+    </linearGradient>
+    <linearGradient id="stone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6b5428"/>
+      <stop offset="1" stop-color="#3a2a12"/>
+    </linearGradient>
+  </defs>
+  <rect width="640" height="280" fill="url(#sky)"/>
+  <circle cx="520" cy="48" r="22" fill="#f6e2a0" opacity=".9"/>
+  <g fill="#f8e7c0" opacity=".7">
+    <circle cx="80" cy="36" r="1.6"/><circle cx="140" cy="58" r="1.2"/><circle cx="210" cy="28" r="1.4"/>
+    <circle cx="300" cy="44" r="1.1"/><circle cx="390" cy="22" r="1.5"/><circle cx="470" cy="70" r="1.2"/>
+  </g>
+  <path d="M0 210 C90 170 160 190 240 176 C340 160 430 188 640 168 L640 280 L0 280 Z" fill="#24180a"/>
+  <g fill="url(#stone)" stroke="#c9a227" stroke-width="2">
+    <rect x="168" y="118" width="70" height="100"/>
+    <rect x="250" y="78" width="140" height="140"/>
+    <rect x="402" y="118" width="70" height="100"/>
+    <polygon points="168,118 203,78 238,118"/>
+    <polygon points="250,78 320,28 390,78"/>
+    <polygon points="402,118 437,78 472,118"/>
+    <rect x="86" y="148" width="54" height="70"/>
+    <polygon points="86,148 113,112 140,148"/>
+    <rect x="500" y="148" width="54" height="70"/>
+    <polygon points="500,148 527,112 554,148"/>
+  </g>
+  <g fill="#f1c40f">
+    <rect x="188" y="142" width="12" height="18" rx="2"/>
+    <rect x="214" y="142" width="12" height="18" rx="2"/>
+    <rect x="278" y="108" width="14" height="20" rx="2"/>
+    <rect x="314" y="108" width="14" height="20" rx="2"/>
+    <rect x="350" y="108" width="14" height="20" rx="2"/>
+    <rect x="278" y="148" width="14" height="20" rx="2"/>
+    <rect x="350" y="148" width="14" height="20" rx="2"/>
+    <rect x="422" y="142" width="12" height="18" rx="2"/>
+    <rect x="448" y="142" width="12" height="18" rx="2"/>
+    <rect x="104" y="168" width="10" height="14" rx="2"/>
+    <rect x="518" y="168" width="10" height="14" rx="2"/>
+  </g>
+  <path d="M304 218 v-42 h32 v42" fill="#1a1208" stroke="#c9a227" stroke-width="2"/>
+  <circle cx="328" cy="198" r="2.2" fill="#e8c547"/>
+</svg>

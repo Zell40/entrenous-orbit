@@ -330,9 +330,11 @@ fi
 
 # Harry Potter (Limnoria TAGMSG UI)
 HARRYPOTTER_DIR="plugins/third/orbit-harrypotter"
-mkdir -p "$WEBROOT/$HARRYPOTTER_DIR"
+mkdir -p "$WEBROOT/$HARRYPOTTER_DIR/assets"
 cp -f "$PLUGINS_REPO/plugins/orbit-harrypotter/orbit-harrypotter.js" \
       "$WEBROOT/$HARRYPOTTER_DIR/"
+cp -f "$PLUGINS_REPO/plugins/orbit-harrypotter/assets/"* \
+      "$WEBROOT/$HARRYPOTTER_DIR/assets/"
 
 # Uno (Limnoria TAGMSG UI)
 UNO_DIR="plugins/third/orbit-uno"

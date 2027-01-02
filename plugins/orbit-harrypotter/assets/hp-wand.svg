@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="Baguette">
+  <ellipse cx="80" cy="138" rx="46" ry="8" fill="#000" opacity=".25"/>
+  <g transform="rotate(-28 80 80)">
+    <rect x="28" y="74" width="104" height="12" rx="6" fill="#8a5a28" stroke="#c9a227" stroke-width="2"/>
+    <rect x="28" y="74" width="22" height="12" rx="6" fill="#5c3a12"/>
+    <circle cx="136" cy="80" r="7" fill="#f6e2a0"/>
+  </g>
+  <g fill="#ffe9a3">
+    <circle cx="118" cy="42" r="2.4"/><circle cx="132" cy="54" r="1.8"/><circle cx="108" cy="34" r="1.5"/>
+  </g>
+</svg>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" role="img" aria-label="Choixpeau">
+  <ellipse cx="80" cy="138" rx="52" ry="10" fill="#000" opacity=".28"/>
+  <path d="M28 112 C34 78 52 42 86 28 C78 54 92 78 118 96 C96 108 58 118 28 112 Z" fill="#6b4423" stroke="#c9a227" stroke-width="3"/>
+  <path d="M36 108 C70 124 112 118 132 104 C120 128 58 136 30 118 Z" fill="#5a381c" stroke="#c9a227" stroke-width="3"/>
+  <path d="M62 78 C70 86 86 88 98 80" fill="none" stroke="#2a1606" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="68" cy="70" r="3.2" fill="#2a1606"/>
+  <circle cx="92" cy="68" r="3.2" fill="#2a1606"/>
+  <path d="M70 96 C80 104 94 102 102 94" fill="none" stroke="#2a1606" stroke-width="3" stroke-linecap="round"/>
+</svg>
