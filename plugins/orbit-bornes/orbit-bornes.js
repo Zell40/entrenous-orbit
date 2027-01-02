@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 28;
+  var BORNES_VER = 29;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -2140,7 +2140,7 @@
         });
       }).join('');
 
-      var canAct = myTurn && !game.awaitDraw;
+      var canAct = myTurn && !game.awaitDraw && !drawPending();
       var canDraw = myTurn && game.awaitDraw;
       if (selectedIndex >= 0 && (!hand || hand[selectedIndex] !== selectedCard)) {
         selectedCard = '';
@@ -2178,6 +2178,11 @@
             en: 'Draw from the deck, or click the discard pile.'
           })
           : pick({ fr: 'Clique la pioche pour tirer une carte.', en: 'Click the deck to draw a card.' })) + '</p>';
+      } else if (myTurn && drawPending()) {
+        actions = '<p class="obn-hint">' + escHtml(pick({
+          fr: 'Tu pioches. La carte entre dans ta main avant de jouer.',
+          en: 'You draw. The card enters your hand before you play.'
+        })) + '</p>';
       } else if (myTurn && throwMode) {
         actions = '<p class="obn-hint">' + escHtml(pick({
           fr: 'Clique la carte à jeter.',
@@ -2213,7 +2218,10 @@
 
       var meHtml = '';
       if (mine && mePlayer) {
-        meHtml = '<div class="obn-me">' + playerCardHtml(mePlayer, {
+        var shownMe = heldDraw
+          ? Object.assign({}, mePlayer, { count: hand.length })
+          : mePlayer;
+        meHtml = '<div class="obn-me">' + playerCardHtml(shownMe, {
           me: true,
           turn: myTurn
         }) + '</div>';
@@ -2560,7 +2568,7 @@
     }
 
     function finishDrop(orbit, buffer, card, spot) {
-      if (!card || !spot) return;
+      if (!card || !spot || drawPending()) return;
       if (spot.kind === 'discard') {
         sendCmd(orbit, buffer, 'throw', card);
         clearChoice();
@@ -3206,6 +3214,7 @@
         if (act === 'solo') { sendCmd(orbit, buffer, 'solo', rulesArg(localRules(orbit))); return; }
         if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
         if (act === 'select') {
+          if (drawPending()) return;
           var card = btn.getAttribute('data-card') || '';
           var index = Number(btn.getAttribute('data-index'));
           if (!card || !isFinite(index)) return;
@@ -3293,16 +3302,38 @@
       return String(a.nick || '') === String(b.nick || '');
     }
 
+    function drawPending() {
+      if (heldDraw) return true;
+      if (moveFx && moveFx.kind === 'draw') return true;
+      return fxQueue.some(function (item) { return item && item.kind === 'draw'; });
+    }
+
     function queueFx(fx) {
       if (!fx || !fx.card) return;
       if (sameFx(moveFx, fx)) return;
       if (fxQueue.some(function (item) { return sameFx(item, fx); })) return;
       fx.started = fx.started || Date.now();
+      if (fx.kind === 'draw') {
+        if (!moveFx) {
+          moveFx = fx;
+          return;
+        }
+        fxQueue.push(fx);
+        return;
+      }
+      var drawAt = -1;
+      for (var i = 0; i < fxQueue.length; i++) {
+        if (fxQueue[i] && fxQueue[i].kind === 'draw') {
+          drawAt = i;
+          break;
+        }
+      }
       if (!moveFx) {
         moveFx = fx;
         return;
       }
-      fxQueue.push(fx);
+      if (drawAt >= 0) fxQueue.splice(drawAt, 0, fx);
+      else fxQueue.push(fx);
     }
 
     function finishMoveFx() {

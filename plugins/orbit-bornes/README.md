@@ -23,7 +23,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
   "botNicks": ["Borne01"]
 },
 "plugins": [
-  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=28"
+  "/app/plugins/third/orbit-bornes/orbit-bornes.js?v=29"
 ]
 ```
 
@@ -44,7 +44,7 @@ Le chrome reprend le Uno : menu haut, bascule jeu / tchat, plein écran ou split
 Commandes Orbit : `go`, `start`, `solo`, `rules`, `play`, `throw`, `draw`, `drawdisc`, `sync`, `abandon`, `bug`, `suggestion`.
 💡 propose une amélioration, 🐞 signale un bug. Le texte part dans `+arg`, les images dans `+images`.
 Les cartes jouées vont sur le tapis du joueur ou de la cible. La défausse ne reçoit que les cartes jetées.
-La pioche du talon est automatique. La carte tirée s’affiche en grand avant d’entrer dans la main, même si une autre carte vient d’être jouée. Il faut cliquer seulement si la défausse peut être prise. Les points se posent aussi en glissant la carte sur son propre jeu. Les paramètres peuvent enlever le feu vert après une parade, laisser gagner en dépassant 1000 km, ou autoriser la pioche dans la défausse. `go` / `solo` / `rules` envoient `nogr`, `over` et/ou `fromdisc`.
+La pioche du talon est automatique, au début du tour. La carte tirée s’affiche en grand et entre dans la main avant de pouvoir jouer. La carte jouée par l’adversaire s’affiche avant cette pioche. Il faut cliquer seulement si la défausse peut être prise. Les points se posent aussi en glissant la carte sur son propre jeu. Les paramètres peuvent enlever le feu vert après une parade, laisser gagner en dépassant 1000 km, ou autoriser la pioche dans la défausse. `go` / `solo` / `rules` envoient `nogr`, `over` et/ou `fromdisc`.
 Si tu es seul, le chrono d’inscription part dès le lancement : personne d’autre = partie contre l’IA, ou bouton **Jouer sans attendre contre IA**.
 Une attaque s’envoie avec la cible : `+name=play` `+arg=RedLight Bob`.
 
