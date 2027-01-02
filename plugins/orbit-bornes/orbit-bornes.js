@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 33;
+  var BORNES_VER = 34;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -80,6 +80,7 @@
     var syncWait = Object.create(null);
     var pendingCmd = Object.create(null);
     var pendingShowTimers = Object.create(null);
+    var pendingRetryTimers = Object.create(null);
     var pendingGiveUpTimers = Object.create(null);
     var viewMode = VIEW_FULL;
     var chatUnread = 0;
@@ -95,6 +96,9 @@
     var urgeThrow = false;
     var dragCard = null;
     var suppressClick = false;
+    var suppressClickTimer = 0;
+    var panelPointer = false;
+    var panelRenderPending = false;
     var moveFx = null;
     var fxQueue = [];
     var heldDraw = '';
@@ -1005,32 +1009,89 @@
     function clearPendingCmd(channel) {
       var key = pendingKey(channel);
       if (pendingShowTimers[key]) clearTimeout(pendingShowTimers[key]);
+      if (pendingRetryTimers[key]) clearTimeout(pendingRetryTimers[key]);
       if (pendingGiveUpTimers[key]) clearTimeout(pendingGiveUpTimers[key]);
       pendingShowTimers[key] = 0;
+      pendingRetryTimers[key] = 0;
       pendingGiveUpTimers[key] = 0;
       delete pendingCmd[key];
     }
 
-    function markPendingCmd(orbit, buffer) {
+    function launchPending(name) {
+      return name === 'go' || name === 'solo' || name === 'start' || name === 'join';
+    }
+
+    function settlePendingCmd(channel, ev, tags) {
+      var pending = pendingCmd[pendingKey(channel)];
+      if (!pending) return;
+      if (ev === 'sync') return;
+      if (ev === 'state_sync' || ev === 'table') {
+        var mode = tagVal(tags, '+mode') || '';
+        if (launchPending(pending.name)) {
+          if (pending.name === 'start') {
+            if (mode === 'play') clearPendingCmd(channel);
+          } else if (mode === 'join' || mode === 'play') {
+            clearPendingCmd(channel);
+          }
+          return;
+        }
+        clearPendingCmd(channel);
+        return;
+      }
+      if (ev === 'hand' || ev === 'draw') {
+        if (!launchPending(pending.name)) clearPendingCmd(channel);
+        return;
+      }
+      clearPendingCmd(channel);
+    }
+
+    function markPendingCmd(orbit, buffer, name, arg) {
       var channel = resolveChannelName(orbit, buffer) || buffer;
       var key = pendingKey(channel);
       clearPendingCmd(channel);
-      pendingCmd[key] = { channel: channel, shown: false };
+      pendingCmd[key] = {
+        channel: channel,
+        buffer: buffer,
+        name: name || '',
+        arg: arg,
+        shown: false,
+        tries: 1
+      };
       pendingShowTimers[key] = setTimeout(function () {
         if (!pendingCmd[key]) return;
         pendingCmd[key].shown = true;
         emit();
       }, 280);
+      pendingRetryTimers[key] = setTimeout(function () {
+        var pending = pendingCmd[key];
+        if (!pending || pending.tries > 1 || !launchPending(pending.name)) return;
+        var game = getChannelState(pending.channel);
+        if (game.phase === 'join' || game.phase === 'play') {
+          clearPendingCmd(pending.channel);
+          return;
+        }
+        pending.tries = 2;
+        sendCmd(orbit, pending.buffer || pending.channel, pending.name, pending.arg, true);
+      }, 4000);
       pendingGiveUpTimers[key] = setTimeout(function () {
         if (!pendingCmd[key]) return;
         clearPendingCmd(channel);
         patchChannel(channel, {
           toast: pick({
-            fr: 'Le bot n’a pas encore répondu.',
-            en: 'The bot has not answered yet.'
+            fr: 'Le bot n’a pas encore répondu. Tu peux recliquer.',
+            en: 'The bot has not answered yet. You can click again.'
           })
         });
       }, 15000);
+    }
+
+    function armSuppressClick() {
+      suppressClick = true;
+      if (suppressClickTimer) clearTimeout(suppressClickTimer);
+      suppressClickTimer = setTimeout(function () {
+        suppressClick = false;
+        suppressClickTimer = 0;
+      }, 400);
     }
 
     function waitBotHtml(channel) {
@@ -1049,8 +1110,8 @@
 
     function handleEvent(channel, tags) {
       if (tagVal(tags, KB) !== 'v1') return;
-      clearPendingCmd(channel);
       var ev = tagVal(tags, EV);
+      settlePendingCmd(channel, ev, tags);
       switch (ev) {
         case 'game_start':
           clearChoice();
@@ -1378,7 +1439,7 @@
       var ev = tagVal(tags, EV);
       var chan = tagVal(tags, '+chan');
       if (!chan) return;
-      clearPendingCmd(chan);
+      settlePendingCmd(chan, ev, tags);
       if (ev === 'hand') {
         setHand(chan, splitList(tagVal(tags, '+cards')));
         return;
@@ -1419,7 +1480,7 @@
       } catch (e) { /* ignore */ }
     }
 
-    function sendCmd(orbit, buffer, name, arg) {
+    function sendCmd(orbit, buffer, name, arg, retry) {
       if (!orbit || !buffer || !name) return;
       if (name !== 'sync' && !botReady(orbit, buffer)) {
         var waiting = botPresence(orbit, buffer) === 'unknown';
@@ -1433,7 +1494,7 @@
       var target = resolveChannelName(orbit, buffer) || buffer;
       var tags = '+kb=v1;+ev=cmd;+name=' + escapeIrcTag(name);
       if (arg != null && String(arg) !== '') tags += ';+arg=' + escapeIrcTag(arg);
-      if (name !== 'sync') markPendingCmd(orbit, buffer);
+      if (name !== 'sync' && !retry) markPendingCmd(orbit, buffer, name, arg);
       try {
         if (orbit.irc && orbit.irc.send) {
           orbit.irc.send('@' + tags + ' TAGMSG ' + target);
@@ -2711,7 +2772,7 @@
         var spot = dropSpot(root, ev.clientX, ev.clientY);
         dragCard = null;
         htmlDrag = false;
-        suppressClick = true;
+        armSuppressClick();
         clearDragUi(root);
         finishDrop(orbit, buffer, card, spot);
       };
@@ -2756,7 +2817,7 @@
         function up(e) {
           stop();
           if (htmlDrag || !moved) return;
-          suppressClick = true;
+          armSuppressClick();
           dragCard = null;
           clearDragUi(root);
           finishDrop(orbit, buffer, card, dropSpot(root, e.clientX, e.clientY));
@@ -3526,6 +3587,13 @@
         root.setAttribute('role', 'region');
         root.setAttribute('aria-label', '1000 Bornes');
       }
+      if (!root.__obnPointer) {
+        root.__obnPointer = true;
+        root.addEventListener('pointerdown', function (ev) {
+          if (ev.button) return;
+          panelPointer = true;
+        });
+      }
       var main = document.querySelector('.main');
       var topbar = main && main.querySelector('.topbar');
       if (!main || !topbar) return;
@@ -3549,8 +3617,27 @@
       }
 
       function syncDom() {
+        if (panelPointer) {
+          panelRenderPending = true;
+          return;
+        }
         try { mountDomPanel(orbit); } catch (e) { console.error('[orbit-bornes] panel', e); }
       }
+
+      function releasePanelPointer() {
+        if (!panelPointer) return;
+        panelPointer = false;
+        if (!panelRenderPending) return;
+        panelRenderPending = false;
+        syncDom();
+      }
+
+      window.addEventListener('pointerup', function () {
+        setTimeout(releasePanelPointer, 0);
+      });
+      window.addEventListener('pointercancel', function () {
+        setTimeout(releasePanelPointer, 0);
+      });
 
       subscribe(function () { syncDom(); });
       window.addEventListener('resize', fitPanelToViewport);
