@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 41;
+  var BORNES_VER = 42;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -1321,6 +1321,20 @@
           });
           break;
         case 'game_end':
+          if (tagVal(tags, '+why') === 'empty') {
+            clearChoice();
+            heldDraw = '';
+            heldHit = null;
+            heldPlace = null;
+            moveFx = null;
+            fxQueue = [];
+            setHand(channel, []);
+            setChannelState(channel, Object.assign(defaultState(), {
+              lastEvent: ev,
+              toast: pick({ fr: 'On joue ?', en: 'Shall we play?' })
+            }));
+            break;
+          }
           clearChoice();
           heldDraw = '';
           heldHit = null;
@@ -1439,7 +1453,7 @@
         });
       }
       if (game.endWhy === 'empty') {
-        return pick({ fr: 'Il n’y a plus de cartes.', en: 'There are no cards left.' });
+        return pick({ fr: 'Plus personne n’est inscrit.', en: 'Nobody is signed up anymore.' });
       }
       if (game.endWhy === 'stop') {
         return game.toast || pick({ fr: 'La partie a été arrêtée.', en: 'The game was stopped.' });
