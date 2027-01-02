@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 39;
+  var BORNES_VER = 41;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -421,6 +421,7 @@
         clearPanelBox(root, main);
         fitArena(root, true);
         fitHand(root);
+        fitMeBlock(root);
         return;
       }
       var topbar = null;
@@ -473,6 +474,7 @@
         root.style.setProperty('z-index', '40', 'important');
         fitArena(root, true);
         fitHand(root);
+        fitMeBlock(root);
         return;
       }
       root.style.removeProperty('position');
@@ -492,6 +494,7 @@
       }
       fitArena(root, true);
       fitHand(root);
+      fitMeBlock(root);
     }
 
     function clearShellLayout() {
@@ -600,6 +603,13 @@
         deadline: 0,
         joinOpen: false,
         starter: '',
+        secs: 0,
+        secsAt: 0,
+        next: [],
+        nextStarter: '',
+        nnogr: false,
+        nover: false,
+        nfromdisc: false,
         last: '',
         lastNick: '',
         lastAct: '',
@@ -742,6 +752,30 @@
     function remainingOf(game) {
       if (!game || !game.deadline) return Number(game && game.left) || 0;
       return Math.max(0, Math.ceil((game.deadline - Date.now()) / 1000));
+    }
+
+    function elapsedOf(game) {
+      var base = Number(game && game.secs) || 0;
+      if (game && game.secsAt) base += Math.max(0, Math.floor((Date.now() - game.secsAt) / 1000));
+      return base;
+    }
+
+    function nickIs(nick, other) {
+      return String(nick || '').toLowerCase() === String(other || '').toLowerCase();
+    }
+
+    function isStarter(orbit, game) {
+      if (!game || !game.starter) return false;
+      return nickIs(game.starter, myNick(orbit));
+    }
+
+    function isNextStarter(orbit, game) {
+      if (!game || !game.nextStarter) return false;
+      return nickIs(game.nextStarter, myNick(orbit));
+    }
+
+    function inNext(game, nick) {
+      return ((game && game.next) || []).some(function (n) { return nickIs(n, nick); });
     }
 
     function cardInfo(id) {
@@ -931,7 +965,14 @@
           ? (left > 0 ? Date.now() + left * 1000 : 0)
           : (prev.deadline || 0),
         joinOpen: hasTag(tags, '+join') ? tagVal(tags, '+join') === '1' : !!prev.joinOpen,
-        starter: tagVal(tags, '+starter') || prev.starter || '',
+        starter: hasTag(tags, '+starter') ? tagVal(tags, '+starter') : (prev.starter || ''),
+        secs: hasTag(tags, '+secs') ? Number(tagVal(tags, '+secs') || 0) : Number(prev.secs || 0),
+        secsAt: hasTag(tags, '+secs') ? Date.now() : (prev.secsAt || 0),
+        next: hasTag(tags, '+next') ? splitList(tagVal(tags, '+next')) : (prev.next || []),
+        nextStarter: hasTag(tags, '+nextstarter') ? tagVal(tags, '+nextstarter') : (prev.nextStarter || ''),
+        nnogr: hasTag(tags, '+nnogr') ? tagVal(tags, '+nnogr') === '1' : !!prev.nnogr,
+        nover: hasTag(tags, '+nover') ? tagVal(tags, '+nover') === '1' : !!prev.nover,
+        nfromdisc: hasTag(tags, '+nfromdisc') ? tagVal(tags, '+nfromdisc') === '1' : !!prev.nfromdisc,
         last: hasTag(tags, '+last') ? tagVal(tags, '+last') : (prev.last || ''),
         lastNick: hasTag(tags, '+lastnick') ? tagVal(tags, '+lastnick') : (prev.lastNick || ''),
         lastAct: hasTag(tags, '+lastact') ? tagVal(tags, '+lastact') : (prev.lastAct || ''),
@@ -1132,7 +1173,19 @@
           fxQueue = [];
           heldDraw = '';
           arenaPad = { top: 0, left: 0, right: 0 };
-          patchChannel(channel, Object.assign(defaultState(), {
+          var ending = getChannelState(channel);
+          var keepEnd = ending.endBoard ? {
+            winner: ending.winner,
+            winKm: ending.winKm,
+            endWhy: ending.endWhy,
+            endOut: ending.endOut,
+            endOutKm: ending.endOutKm,
+            endSecs: ending.endSecs,
+            endScores: ending.endScores,
+            endBoard: ending.endBoard,
+            endHand: ending.endHand
+          } : {};
+          patchChannel(channel, Object.assign(defaultState(), keepEnd, {
             phase: 'join',
             mode: 'join',
             starter: tagVal(tags, '+starter'),
@@ -2064,7 +2117,8 @@
           '<li><b>Lancer</b> — bouton ou <code>!go</code> : le premier joueur est inscrit et le chrono démarre</li>' +
           '<li><b>Rejoindre</b> — d’autres joueurs peuvent s’inscrire avant la fin du chrono</li>' +
           '<li><b>Jouer sans attendre contre IA</b> — si tu es seul, la partie part tout de suite contre l’IA</li>' +
-          '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, un inscrit peut démarrer sans attendre</li>' +
+          '<li><b>Lancer maintenant</b> — avec au moins deux joueurs, seul celui qui a lancé la partie peut démarrer sans attendre</li>' +
+          '<li><b>Pendant une partie</b> — un joueur arrivé sur le salon peut s’inscrire pour la suivante, et voit le temps déjà joué</li>' +
           '<li><b>Jouer</b> — clique une carte pour la sélectionner, puis reclique-la pour la jouer. Une attaque se glisse sur le joueur visé, ou se clique puis se pose sur lui</li>' +
           '<li><b>Jeter</b> — glisse la carte sur la défausse, ou clique Jeter. Une carte jouée va sur un tapis, pas dans la défausse</li>' +
           '<li><b>Pioche</b> — au début du tour, la carte du talon arrive toute seule. Si l’option défausse est active et qu’une carte y est posée, choisis le talon ou la défausse</li>' +
@@ -2110,9 +2164,13 @@
       } else if (modalKind === 'settings') {
         var size = cardSize(orbit);
         var hints = hintsOn(orbit);
-        var rules = shownRules(orbit, game);
+        var rules = game && game.phase === 'play'
+          ? { nogr: !!game.nnogr, over: !!game.nover, fromdisc: !!game.nfromdisc }
+          : shownRules(orbit, game);
         var live = game && (game.phase === 'join' || game.phase === 'play');
-        var canEditRules = !game || game.phase === 'idle' || (game.phase === 'join' && inGame(game, myNick(orbit)));
+        var canEditRules = !game || game.phase === 'idle' ||
+          (game.phase === 'join' && isStarter(orbit, game)) ||
+          (game.phase === 'play' && isNextStarter(orbit, game));
         body = '<h3>' + escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</h3>' +
           '<div class="obn-set">' +
           '<div class="obn-set__row"><span>' + escHtml(pick({ fr: 'Taille des cartes', en: 'Card size' })) + '</span>' +
@@ -2151,14 +2209,24 @@
             ? pick({ fr: 'Autorisé', en: 'Allowed' })
             : pick({ fr: 'Interdit', en: 'Off' })) + '</button></div>' +
           (live && game.phase === 'play'
-            ? '<p class="obn-hint">' + escHtml(pick({
-              fr: 'Ces règles restent celles de la partie en cours.',
-              en: 'These rules stay as they are for the current game.'
-            })) + '</p>'
-            : '<p class="obn-hint">' + escHtml(pick({
-              fr: 'Ces règles s’appliquent à la partie que tu lances, ou aux inscriptions en cours.',
-              en: 'These rules apply to the game you start, or to the current join window.'
-            })) + '</p>') +
+            ? '<p class="obn-hint">' + escHtml(canEditRules
+              ? pick({
+                fr: 'Ces règles s’appliqueront à la prochaine partie.',
+                en: 'These rules will apply to the next game.'
+              })
+              : pick({
+                fr: 'Seul celui qui lancera la prochaine partie peut changer ces règles.',
+                en: 'Only the player who will start the next game can change these rules.'
+              })) + '</p>'
+            : '<p class="obn-hint">' + escHtml(canEditRules
+              ? pick({
+                fr: 'Ces règles s’appliquent à la partie que tu lances.',
+                en: 'These rules apply to the game you start.'
+              })
+              : pick({
+                fr: 'Seul celui qui a lancé la partie peut changer ces règles.',
+                en: 'Only the player who started the game can change these rules.'
+              })) + '</p>') +
           '</div>';
       }
       return '<div class="obn-modal" data-act="modal-close">' +
@@ -2176,7 +2244,46 @@
 
     function canStartNow(orbit, game) {
       if (!game || game.phase !== 'join' || humanCount(game) < 2) return false;
+      if (game.starter) return isStarter(orbit, game);
       return inGame(game, myNick(orbit));
+    }
+
+    function waitNextHtml(orbit, game) {
+      var me = myNick(orbit);
+      var queued = inNext(game, me);
+      var chips = (game.next || []).map(function (n) {
+        return '<span class="obn-chip">' + escHtml(n) + '</span>';
+      }).join('');
+      var turn = game.turn
+        ? (isAiNick(game, game.turn)
+          ? pick({ fr: 'Tour de l’IA', en: 'AI turn' })
+          : pick({ fr: 'Tour de ', en: 'Turn: ' }) + game.turn)
+        : '';
+      return '<div class="obn-waitnext">' +
+        '<p class="obn-waitnext__title">' + escHtml(pick({
+          fr: 'Une partie est en cours',
+          en: 'A game is in progress'
+        })) + '</p>' +
+        '<p class="obn-elapsed">' + escHtml(pick({ fr: 'Temps écoulé', en: 'Elapsed' })) +
+          ' · ' + escHtml(formatSecs(elapsedOf(game))) + '</p>' +
+        (turn ? '<p class="obn-hint">' + escHtml(turn) +
+          (game.deck ? ' · ' + escHtml(pick({ fr: 'Pioche', en: 'Deck' })) + ' ' + game.deck : '') +
+          '</p>' : '') +
+        '<p>' + escHtml(queued
+          ? pick({ fr: 'Tu es inscrit pour la prochaine partie.', en: 'You are signed up for the next game.' })
+          : pick({ fr: 'Tu peux t’inscrire pour la prochaine partie.', en: 'You can sign up for the next game.' })) + '</p>' +
+        '<div class="obn-chips">' + (chips || escHtml(pick({ fr: 'Personne pour la suivante', en: 'Nobody yet for the next game' }))) + '</div>' +
+        '<div class="obn-row">' +
+          (queued
+            ? '<button type="button" class="obn-btn ghost" data-act="leave">' +
+              escHtml(pick({ fr: 'Se désinscrire', en: 'Leave' })) + '</button>'
+            : '<button type="button" class="obn-btn" data-act="join">' +
+              escHtml(pick({ fr: 'S’inscrire pour la prochaine', en: 'Sign up for the next game' })) + '</button>') +
+          '<button type="button" class="obn-btn ghost" data-act="rules">' +
+            escHtml(pick({ fr: 'Règles', en: 'Rules' })) + '</button>' +
+          '<button type="button" class="obn-btn ghost" data-act="settings">' +
+            escHtml(pick({ fr: 'Paramètres', en: 'Settings' })) + '</button>' +
+        '</div></div>';
     }
 
     function welcomeCardsHtml() {
@@ -2211,7 +2318,7 @@
 
       var frozen = false;
       var endGame = null;
-      if (game.phase === 'idle' && game.endBoard && (game.winner || game.endWhy)) {
+      if ((game.phase === 'idle' || game.phase === 'join') && game.endBoard && (game.winner || game.endWhy) && inGame(game.endBoard, me)) {
         frozen = true;
         endGame = game;
         hand = game.endHand || [];
@@ -2256,7 +2363,9 @@
                 fr: 'Tu es inscrit. Si personne d’autre ne rejoint, la partie partira contre l’IA.',
                 en: 'You are in. If nobody else joins, the game starts against the AI.'
               })
-              : pick({ fr: 'Tu es inscrit. La partie part à la fin du chrono.', en: 'You are in. The game starts when the timer ends.' }))
+              : (isStarter(orbit, game) || !game.starter
+                ? pick({ fr: 'Tu es inscrit. Tu peux lancer la partie, ou attendre la fin du chrono.', en: 'You are in. You can start the game, or wait for the timer.' })
+                : pick({ fr: 'Tu es inscrit. Seul celui qui a lancé la partie peut la démarrer.', en: 'You are in. Only the player who started can launch it.' })))
             : pick({ fr: 'Une partie est ouverte. Rejoins-la.', en: 'A game is open. Join it.' })) + '</p>' +
           '<div class="obn-chips">' + (chips || escHtml(pick({ fr: 'Personne pour l’instant', en: 'Nobody yet' }))) + '</div>' +
           '<p class="obn-hint">' + escHtml(rulesSummary(orbit, game)) + '</p>' +
@@ -2401,12 +2510,12 @@
           '</div>' +
         '</div>' +
         '<div class="obn-handwrap">' +
-          meHtml +
-          '<div class="obn-hand__label">' + escHtml(mine
-            ? pick({ fr: 'Ta main', en: 'Your hand' })
-            : pick({ fr: 'Tu n’es pas dans cette partie', en: 'You are not in this game' })) +
-            (hand.length ? ' · ' + hand.length : '') + '</div>' +
-          '<div class="obn-hand">' + (handHtml || '<span class="obn-more">—</span>') + '</div>' +
+          (mine
+            ? meHtml +
+              '<div class="obn-hand__label">' + escHtml(pick({ fr: 'Ta main', en: 'Your hand' })) +
+                (hand.length ? ' · ' + hand.length : '') + '</div>' +
+              '<div class="obn-hand">' + (handHtml || '<span class="obn-more">—</span>') + '</div>'
+            : waitNextHtml(orbit, game)) +
         '</div>' +
         '</div>';
       if (!frozen) return tableHtml;
@@ -2469,6 +2578,40 @@
       var maxShift = Math.max(0, cw - 24);
       if (shift > maxShift) shift = maxShift;
       hand.style.setProperty('--obn-shift', (-Math.max(0, shift)).toFixed(2) + 'px');
+    }
+
+    function fitMeBlock(root) {
+      var wrap = root && root.querySelector('.obn-handwrap');
+      var hand = wrap && wrap.querySelector('.obn-hand');
+      var me = wrap && wrap.querySelector('.obn-me');
+      if (!wrap || !hand || !me) return;
+      hand.style.paddingLeft = '';
+      hand.style.removeProperty('overflow-x');
+      hand.style.removeProperty('justify-content');
+      var card = hand.querySelector('.obn-card');
+      if (!card) return;
+      var meWidth = me.getBoundingClientRect().width;
+      var need = meWidth + 20;
+      var wrapBox = wrap.getBoundingClientRect();
+      var cardBox = card.getBoundingClientRect();
+      var space = cardBox.left - wrapBox.left;
+      if (space < need) {
+        hand.style.justifyContent = 'flex-start';
+        hand.style.paddingLeft = Math.round(need) + 'px';
+        hand.style.overflowX = 'auto';
+        hand.scrollLeft = 0;
+        cardBox = card.getBoundingClientRect();
+      }
+      var left = cardBox.left - wrapBox.left - meWidth - 12;
+      if (left < 8) left = 8;
+      me.style.left = Math.round(left) + 'px';
+    }
+
+    function paintElapsed(root, game) {
+      if (!root || !game || game.phase !== 'play') return;
+      var line = root.querySelector('.obn-elapsed');
+      if (!line) return;
+      line.textContent = pick({ fr: 'Temps écoulé', en: 'Elapsed' }) + ' · ' + formatSecs(elapsedOf(game));
     }
 
     function paintCountdown(root, left) {
@@ -2656,6 +2799,10 @@
         '.obn-me{position:absolute;left:.45rem;bottom:.45rem;z-index:4;padding:0}',
         '.obn-handwrap{position:relative;flex:0 0 auto;display:flex;flex-direction:column;align-items:center;padding:.1rem .35rem .35rem}',
         '.obn-hand__label{font-size:.72rem;font-weight:800;opacity:.85;margin:0 0 .2rem;text-align:center}',
+        '.obn-waitnext{width:min(34rem,100%);margin:.2rem auto .45rem;padding:.7rem .85rem .8rem;border-radius:14px;background:rgba(8,32,51,.72);text-align:center}',
+        '.obn-waitnext__title{margin:0 0 .25rem;font-weight:800}',
+        '.obn-elapsed{margin:.15rem 0 .35rem;font-weight:800;color:#fde68a}',
+        '.obn-waitnext .obn-row{justify-content:center;flex-wrap:wrap}',
         '.obn-hand{display:flex;align-items:flex-end;justify-content:center;overflow-x:auto;overflow-y:hidden;width:100%;padding:1.9rem .45rem .55rem;min-height:168px;box-sizing:border-box}',
         '.obn-panel--large .obn-hand{min-height:188px}',
         '.obn-hand .obn-card{margin-left:var(--obn-shift,.28rem)}',
@@ -3401,13 +3548,23 @@
         }
         if (act === 'rule-nogr' || act === 'rule-over' || act === 'rule-fromdisc') {
           var current = getChannelState(buffer);
-          if (current.phase === 'play') return;
+          if (current.phase === 'play') {
+            if (!isNextStarter(orbit, current)) return;
+            var upcoming = { nogr: !!current.nnogr, over: !!current.nover, fromdisc: !!current.nfromdisc };
+            if (act === 'rule-nogr') upcoming.nogr = !upcoming.nogr;
+            else if (act === 'rule-over') upcoming.over = !upcoming.over;
+            else upcoming.fromdisc = !upcoming.fromdisc;
+            patchChannel(buffer, { nnogr: upcoming.nogr, nover: upcoming.over, nfromdisc: upcoming.fromdisc });
+            sendCmd(orbit, buffer, 'rules', rulesArg(upcoming));
+            return;
+          }
+          if (current.phase === 'join' && !isStarter(orbit, current) && current.starter) return;
           var next = shownRules(orbit, current);
           if (act === 'rule-nogr') next.nogr = !next.nogr;
           else if (act === 'rule-over') next.over = !next.over;
           else next.fromdisc = !next.fromdisc;
           saveLocalRules(orbit, next);
-          if (current.phase === 'join' && inGame(current, myNick(orbit))) {
+          if (current.phase === 'join' && isStarter(orbit, current)) {
             patchChannel(buffer, { nogr: next.nogr, over: next.over, fromdisc: next.fromdisc });
             sendCmd(orbit, buffer, 'rules', rulesArg(next));
           } else {
@@ -3417,8 +3574,16 @@
         }
         if (act === 'draw-deck') { sendCmd(orbit, buffer, 'draw'); return; }
         if (act === 'draw-disc') { sendCmd(orbit, buffer, 'drawdisc'); return; }
-        if (act === 'start') { sendCmd(orbit, buffer, 'go', rulesArg(localRules(orbit))); return; }
-        if (act === 'join') { sendCmd(orbit, buffer, 'go'); return; }
+        if (act === 'start') {
+          var startState = getChannelState(buffer);
+          if (startState.endBoard && startState.phase === 'join') {
+            patchChannel(buffer, { endBoard: null, endHand: [] });
+            return;
+          }
+          sendCmd(orbit, buffer, 'go', rulesArg(localRules(orbit)));
+          return;
+        }
+        if (act === 'join') { sendCmd(orbit, buffer, 'go', rulesArg(localRules(orbit))); return; }
         if (act === 'go') { sendCmd(orbit, buffer, 'start'); return; }
         if (act === 'solo') { sendCmd(orbit, buffer, 'solo', rulesArg(localRules(orbit))); return; }
         if (act === 'leave') { sendCmd(orbit, buffer, 'abandon'); return; }
@@ -3493,6 +3658,7 @@
       applyViewMode(orbit, mode);
       fitArena(root);
       fitHand(root);
+      fitMeBlock(root);
       paintMoveFx(root);
     }
 
@@ -3802,6 +3968,7 @@
         if (presence !== 'present') return;
         var game = getChannelState(buf);
         paintCountdown(root, remainingOf(game));
+        paintElapsed(root, game);
       }, 250);
 
       orbit.addCommand('bornes', {
