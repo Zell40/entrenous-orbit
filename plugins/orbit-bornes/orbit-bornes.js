@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 38;
+  var BORNES_VER = 39;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -614,6 +614,8 @@
         endOutKm: 0,
         endSecs: 0,
         endScores: [],
+        endBoard: null,
+        endHand: [],
         playStartedAt: 0,
         bots: [],
         nogr: false,
@@ -1273,6 +1275,7 @@
           moveFx = null;
           fxQueue = [];
           arenaPad = { top: 0, left: 0, right: 0 };
+          var endHand = getHand(channel).slice();
           setHand(channel, []);
           var ended = getChannelState(channel);
           var endSecs = Number(tagVal(tags, '+secs') || 0);
@@ -1288,6 +1291,8 @@
             endOutKm: Number(tagVal(tags, '+outkm') || 0),
             endSecs: endSecs,
             endScores: endScoresFrom(tags, ended),
+            endBoard: snapshotBoard(ended),
+            endHand: endHand,
             toast: tagVal(tags, '+why') === 'reload'
               ? pick({
                 fr: 'Le bot a redémarré. La partie a été interrompue.',
@@ -1410,7 +1415,38 @@
       }).join('') + '</div>';
     }
 
+    function snapshotBoard(game) {
+      if (!game || game.phase !== 'play') return null;
+      return {
+        phase: 'play',
+        mode: 'play',
+        nicks: (game.nicks || []).slice(),
+        players: (game.players || []).map(function (player) {
+          return Object.assign({}, player, {
+            bottes: (player.bottes || []).slice(),
+            miles: (player.miles || []).slice()
+          });
+        }),
+        turn: '',
+        deck: Number(game.deck || 0),
+        n: Number(game.n || 0),
+        left: 0,
+        deadline: 0,
+        last: game.last || '',
+        lastNick: game.lastNick || '',
+        lastAct: game.lastAct || '',
+        target: game.target || '',
+        bots: (game.bots || []).slice(),
+        nogr: !!game.nogr,
+        over: !!game.over,
+        fromdisc: !!game.fromdisc,
+        discard: game.discard || '',
+        awaitDraw: false
+      };
+    }
+
     function endHtml(game) {
+      var me = myNick(pluginOrbit);
       var scores = (game.endScores || []).map(function (row) {
         var win = game.winner && String(row.nick || '').toLowerCase() === String(game.winner).toLowerCase();
         return '<li class="obn-end__row' + (win ? ' obn-end__row--win' : '') + (row.out ? ' obn-end__row--out' : '') + '">' +
@@ -1421,6 +1457,9 @@
         '<p class="obn-end__kicker">' + escHtml(pick({ fr: 'Fin de partie', en: 'Game over' })) + '</p>' +
         (game.winner
           ? '<p class="obn-idle__ask">' + escHtml(game.winner + ' ' + pick({ fr: 'gagne', en: 'wins' })) + '</p>'
+          : '') +
+        (game.winner && me && inGame(game.endBoard || game, me) && !iWon(game, me)
+          ? '<p class="obn-end__lost">' + escHtml(pick({ fr: 'Tu as perdu.', en: 'You lost.' })) + '</p>'
           : '') +
         '<p class="obn-end__reason">' + escHtml(endReason(game)) + '</p>' +
         (game.endSecs ? '<p class="obn-end__meta">' + escHtml(pick({ fr: 'Durée', en: 'Duration' })) + ' · ' + escHtml(formatSecs(game.endSecs)) + '</p>' : '') +
@@ -2170,6 +2209,19 @@
       var mePlayer = playerOf(game, me);
       var left = remainingOf(game);
 
+      var frozen = false;
+      var endGame = null;
+      if (game.phase === 'idle' && game.endBoard && (game.winner || game.endWhy)) {
+        frozen = true;
+        endGame = game;
+        hand = game.endHand || [];
+        game = game.endBoard;
+        mine = inGame(game, me);
+        myTurn = false;
+        mePlayer = playerOf(game, me);
+        left = 0;
+      }
+
       if (game.phase === 'idle') {
         var won = iWon(game, me);
         return '<div class="obn-idle' + (won ? ' obn-idle--win' : '') + '">' +
@@ -2323,7 +2375,7 @@
         }) + '</div>';
       }
 
-      return '<div class="obn-table' + (pickTarget && myTurn ? ' obn-table--aim' : '') + '">' +
+      var tableHtml = '<div class="obn-table' + (pickTarget && myTurn ? ' obn-table--aim' : '') + '">' +
         '<div class="obn-arena obn-arena--' + Math.max(1, others.length) + '">' +
           '<div class="obn-opps">' + (oppHtml || '') + '</div>' +
           '<div class="obn-felt">' +
@@ -2357,6 +2409,20 @@
           '<div class="obn-hand">' + (handHtml || '<span class="obn-more">—</span>') + '</div>' +
         '</div>' +
         '</div>';
+      if (!frozen) return tableHtml;
+      var wonEnd = iWon(endGame, me);
+      return '<div class="obn-endstage">' +
+        tableHtml +
+        '<div class="obn-endoverlay' + (wonEnd ? ' obn-endoverlay--win' : '') + '">' +
+          (wonEnd ? sparklesHtml() : '') +
+          '<div class="obn-endcard">' +
+            endHtml(endGame) +
+            '<button type="button" class="obn-btn obn-btn--start" data-act="start">' +
+              escHtml(pick({ fr: 'On recommence une partie ?', en: 'Shall we play again?' })) +
+            '</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>';
     }
 
     function fitArena(root, fresh) {
@@ -2478,6 +2544,12 @@
         '.obn-end__row{display:flex;justify-content:space-between;gap:.8rem;padding:.38rem .7rem;border-radius:10px;background:rgba(255,255,255,.08);font-weight:800}',
         '.obn-end__row--win{background:rgba(251,191,36,.2);color:#fde68a}',
         '.obn-end__row--out{opacity:.78}',
+        '.obn-end__lost{margin:0;font-size:1.15rem;font-weight:900;color:#fecaca}',
+        '.obn-endstage{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}',
+        '.obn-endstage .obn-table{filter:brightness(.48) saturate(.8);pointer-events:none}',
+        '.obn-endoverlay{position:absolute;inset:0;z-index:8;display:flex;align-items:center;justify-content:center;padding:1rem;background:rgba(2,8,16,.46)}',
+        '.obn-endcard{position:relative;z-index:2;display:flex;flex-direction:column;align-items:center;gap:.7rem;width:min(28rem,100%);padding:1.05rem 1.1rem 1.15rem;border-radius:18px;background:#10243c;border:1px solid rgba(251,191,36,.55);box-shadow:0 18px 40px rgba(0,0,0,.5);text-align:center}',
+        '.obn-endoverlay .obn-sparkles{z-index:1}',
         '.obn-brand{display:flex;align-items:center;justify-content:center;gap:.55rem .7rem;flex-wrap:wrap}',
         '.obn-by{display:inline-flex;align-items:center;gap:.28rem;color:#dbeafe;font-size:.78rem;font-weight:700}',
         '.obn-by__logo{display:inline-flex;align-items:center;gap:.22rem;background:#fff;border-radius:999px;padding:.16rem .38rem .16rem .22rem}',
