@@ -5,7 +5,8 @@
 (function () {
   'use strict';
 
-  var HP_VER = 10;
+  var HP_VER = 13;
+  var ASSET = '/app/plugins/third/orbit-harrypotter/assets/';
   var HP = '+hp';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -38,6 +39,8 @@
   var viewMode = VIEW_FULL;
   var chatUnread = 0;
   var chatBadgeArmed = false;
+  var answerDraft = '';
+  var ink = { key: '', n: 0, done: false, timer: 0 };
 
   function subscribe(fn) {
     store.listeners.push(fn);
@@ -389,6 +392,124 @@
     btn.appendChild(badge);
   }
 
+  function brandCreditHtml() {
+    return '<div class="ohp-by">' +
+      '<span class="ohp-by__par">par</span>' +
+      '<span class="ohp-by__logo">' +
+        '<img src="' + ASSET + 'logo-mark.png" alt="">' +
+        '<span class="ohp-by__name">EntreNous</span>' +
+        '<span class="ohp-by__chat">.chat</span>' +
+      '</span></div>';
+  }
+
+  function welcomeArtHtml() {
+    return '<div class="ohp-welcome" aria-hidden="true">' +
+      '<img class="ohp-welcome__castle" src="' + ASSET + 'hp-castle.svg" alt="">' +
+      '<img class="ohp-welcome__hat" src="' + ASSET + 'hp-hat.svg" alt="">' +
+      '<img class="ohp-welcome__wand" src="' + ASSET + 'hp-wand.svg" alt="">' +
+      '<img class="ohp-welcome__houses" src="' + ASSET + 'hp-houses.svg" alt="">' +
+      '</div>';
+  }
+
+  function answerErrHtml(game) {
+    var err = game && game.answerErr;
+    if (!err) return '';
+    var who = err.nick ? escHtml(err.nick) : 'Quelqu’un';
+    var said = err.a ? ' a répondu « ' + escHtml(err.a) + ' »' : '';
+    var pts = err.points ? ' (' + escHtml(String(err.points)) + ' pts)' : '';
+    return '<div class="ohp-miss" role="alert">❌ ' + who + said + ' — mauvaise réponse' + pts + '</div>';
+  }
+
+  function questionStageHtml(game) {
+    var q = game.q || 'Question en cours…';
+    var miss = !!game.answerErr;
+    return '<div class="ohp-quiz">' +
+      watchHtml(game, 'lg') +
+      '<div class="ohp-quiz__scroll">' +
+      '<span class="ohp-quiz__kicker">Question</span>' +
+      '<p class="ohp-sr" data-role="qtext">' + escHtml(q) + '</p>' +
+      '<p class="ohp-quiz__q ohp-ink" data-role="ink" aria-hidden="true"></p>' +
+      '</div>' +
+      '<div class="ohp-answer' + (miss ? ' ohp-answer--miss' : '') + '">' +
+      '<input data-role="answer" placeholder="Écris ta réponse…" maxlength="80" autocomplete="off"/>' +
+      '<button type="button" class="ohp-btn ohp-btn--validate" data-act="reponse">Valider</button>' +
+      '</div>' +
+      answerErrHtml(game) +
+      '</div>';
+  }
+
+  function reducedMotion() {
+    try { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; }
+  }
+
+  function paintInk(el, text, n, writing) {
+    if (!el) return;
+    var shown = String(text || '').slice(0, Math.max(0, n));
+    var last = shown.slice(-1);
+    var head = shown.slice(0, -1);
+    el.innerHTML = escHtml(head) +
+      (last ? '<span class="ohp-ink__ch">' + escHtml(last) + '</span>' : '') +
+      (writing ? '<i class="ohp-ink__quill" aria-hidden="true"></i>' : '');
+  }
+
+  function runInk(root, game) {
+    var el = root && root.querySelector('[data-role="ink"]');
+    if (!el) {
+      if (ink.timer) { clearInterval(ink.timer); ink.timer = 0; }
+      return;
+    }
+    var text = (game && game.q) || 'Question en cours…';
+    var key = text;
+    if (ink.timer) { clearInterval(ink.timer); ink.timer = 0; }
+    if (reducedMotion() || (ink.key === key && ink.done)) {
+      ink.key = key;
+      ink.n = text.length;
+      ink.done = true;
+      el.textContent = text;
+      return;
+    }
+    if (ink.key !== key) {
+      ink.key = key;
+      ink.n = 0;
+      ink.done = false;
+    }
+    paintInk(el, text, ink.n, true);
+    var step = text.length > 72 ? 2 : 1;
+    ink.timer = setInterval(function () {
+      var live = document.querySelector('#ohp-dom-panel [data-role="ink"]');
+      if (!live) {
+        clearInterval(ink.timer);
+        ink.timer = 0;
+        return;
+      }
+      ink.n = Math.min(text.length, ink.n + step);
+      var writing = ink.n < text.length;
+      paintInk(live, text, ink.n, writing);
+      if (!writing) {
+        ink.done = true;
+        clearInterval(ink.timer);
+        ink.timer = 0;
+      }
+    }, 34);
+  }
+
+  function homeStageHtml(game) {
+    var ended = game.phase === 'ended';
+    var waiting = game.phase === 'waiting';
+    var ask = ended
+      ? (game.toast || 'La Coupe est attribuée !')
+      : (waiting ? 'Rejoins la partie pour recevoir ta maison.' : 'Le Choixpeau attend les élèves…');
+    var buttons = waiting
+      ? '<button type="button" class="ohp-btn ohp-btn--start" data-act="rejoindre">🎩 Rejoindre</button>'
+      : '<button type="button" class="ohp-btn ohp-btn--start" data-act="jouer">⚡ Jouer</button>';
+    return '<div class="ohp-home">' +
+      '<div class="ohp-brand"><div class="ohp-home__title">Harry Potter</div>' + brandCreditHtml() + '</div>' +
+      welcomeArtHtml() +
+      '<p class="ohp-home__ask">' + escHtml(ask) + '</p>' +
+      '<div class="ohp-row ohp-home__actions">' + buttons + '</div>' +
+      '</div>';
+  }
+
   function phaseBadge(game) {
     var p = game && game.phase;
     if (p === 'sorting') return 'Répartition';
@@ -419,6 +540,7 @@
       sortStep: 0,
       lastEvent: '',
       toast: '',
+      answerErr: null,
       updatedAt: 0
     };
   }
@@ -595,16 +717,20 @@
         break;
       case 'question':
         t = startTimer(channel, tagVal(tags, '+timeout'), tagVal(tags, '+timeout'));
+        answerDraft = '';
+        ink.key = '';
         patchChannel(channel, Object.assign({
           phase: 'question',
           lastEvent: ev,
           q: tagVal(tags, '+q'),
-          toast: tagVal(tags, '+taunt')
+          toast: tagVal(tags, '+taunt'),
+          answerErr: null
         }, t));
         break;
       case 'answer_ok':
+        answerDraft = '';
         patchChannel(channel, {
-          phase: 'playing', lastEvent: ev, deadline: 0, q: '',
+          phase: 'playing', lastEvent: ev, deadline: 0, q: '', answerErr: null,
           toast: '✅ ' + tagVal(tags, '+nick') + ' +' + (tagVal(tags, '+points') || '10')
         });
         playHpFx(channel, 'spark', {
@@ -615,11 +741,17 @@
       case 'answer_ko':
         patchChannel(channel, {
           lastEvent: ev,
-          toast: '❌ ' + tagVal(tags, '+nick')
+          toast: '❌ ' + tagVal(tags, '+nick'),
+          answerErr: {
+            nick: tagVal(tags, '+nick'),
+            points: tagVal(tags, '+points') || '-2',
+            a: tagVal(tags, '+a')
+          }
         });
         break;
       case 'question_expire':
-        patchChannel(channel, { phase: 'playing', lastEvent: ev, deadline: 0, q: '', toast: 'Question expirée' });
+        answerDraft = '';
+        patchChannel(channel, { phase: 'playing', lastEvent: ev, deadline: 0, q: '', answerErr: null, toast: 'Question expirée' });
         break;
       case 'spell':
         t = startTimer(channel, tagVal(tags, '+timeout'), tagVal(tags, '+timeout'));
@@ -695,7 +827,10 @@
           left: Number(tagVal(tags, '+left')) || 0,
           deadline: Number(tagVal(tags, '+left')) > 0
             ? Date.now() + Number(tagVal(tags, '+left')) * 1000
-            : getChannelState(channel).deadline
+            : getChannelState(channel).deadline,
+          answerErr: (tagVal(tags, '+phase') || getChannelState(channel).phase) === 'question'
+            ? getChannelState(channel).answerErr
+            : null
         });
         break;
       case 'ambiance':
@@ -975,14 +1110,59 @@
       '.ohp-card{border:1px solid color-mix(in srgb,#c9a227 40%,transparent);border-radius:12px;padding:.85rem .95rem;background:color-mix(in srgb,#2a1c0a 70%,transparent);flex:1 1 auto}',
       'body.ohp-full .ohp-q{font-size:clamp(1.05rem,2.4vw,1.45rem)}',
       '.ohp-q{font-size:15px;line-height:1.35;margin:0 0 .5rem}',
+      '.ohp-sr{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}',
+      '.ohp-panel--quiz .ohp-stage{justify-content:center;align-items:center}',
+      '.ohp-quiz{flex:1 1 auto;width:min(100%,40rem);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.9rem;padding:.35rem 0 .8rem;text-align:center}',
+      '.ohp-quiz__scroll{width:100%;padding:1.15rem 1.2rem 1.05rem;border-radius:18px;background:radial-gradient(ellipse at 20% 0%,rgba(255,244,210,.22),transparent 50%),linear-gradient(180deg,#f3e0b0,#e4c98a 55%,#d4b56e);color:#3b2410;border:2px solid #c9a227;box-shadow:0 12px 28px rgba(0,0,0,.4),inset 0 0 0 1px rgba(255,248,220,.55),inset 0 -12px 24px rgba(122,84,16,.18)}',
+      '.ohp-quiz__kicker{display:block;font-size:.72rem;letter-spacing:.16em;text-transform:uppercase;color:#7a5410;font-weight:800;margin-bottom:.4rem}',
+      '.ohp-quiz__q{margin:0;min-height:2.6em;font-family:Georgia,"Palatino Linotype",Palatino,serif;font-size:clamp(1.2rem,3.2vw,1.75rem);line-height:1.4;font-weight:700}',
+      '.ohp-ink__ch{color:#5c2e08;text-shadow:0 0 10px rgba(232,197,71,.85),0 0 18px rgba(255,220,120,.55);animation:ohpInk .32s ease}',
+      '.ohp-ink__quill{display:inline-block;width:.62em;height:.14em;margin-left:.1em;border-radius:2px;background:linear-gradient(90deg,#c9a227,#fff4c4,transparent);box-shadow:0 0 10px #ffe9a3;vertical-align:middle;animation:ohpQuill .38s ease-in-out infinite}',
+      '@keyframes ohpInk{from{opacity:0;filter:blur(5px);transform:translateY(5px)}to{opacity:1;filter:none;transform:none}}',
+      '@keyframes ohpQuill{50%{opacity:.3;transform:translateX(3px)}}',
+      '.ohp-answer{width:100%;display:flex;gap:.55rem;align-items:stretch}',
+      '.ohp-answer input{flex:1;min-width:0;border-radius:999px;border:2px solid #e8c547;background:linear-gradient(180deg,#2a1c0a,#140d06);color:#f8e7c0;padding:.72rem 1.05rem;font-size:1.02rem;outline:none;box-shadow:inset 0 2px 8px rgba(0,0,0,.35),0 0 0 4px rgba(201,162,39,.12)}',
+      '.ohp-answer input:focus{box-shadow:inset 0 2px 8px rgba(0,0,0,.35),0 0 0 4px rgba(232,197,71,.28),0 0 18px rgba(232,197,71,.25)}',
+      '.ohp-answer input::placeholder{color:#c4a56a;font-style:italic}',
+      '.ohp-btn--validate{flex:0 0 auto;border-radius:999px;padding:.72rem 1.2rem;border:2px solid #f6e2a0;background:#c9a227;color:#1a1208;font-size:1rem;box-shadow:0 4px 0 #7a5410,0 8px 16px rgba(0,0,0,.28)}',
+      '.ohp-btn--validate:hover{filter:brightness(1.06)}',
+      '.ohp-miss{width:100%;padding:.58rem .85rem;border-radius:12px;background:rgba(127,29,29,.38);border:1px solid rgba(248,113,113,.5);color:#fecaca;font-weight:700;animation:ohpMiss .45s ease}',
+      '.ohp-answer--miss input{border-color:#f87171;animation:ohpMiss .45s ease}',
+      '@keyframes ohpMiss{0%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}100%{transform:none}}',
+      '@media (max-width:720px){.ohp-answer{flex-direction:column}.ohp-btn--validate{width:100%}}',
+      '@media (prefers-reduced-motion:reduce){.ohp-ink__ch,.ohp-ink__quill,.ohp-miss,.ohp-answer--miss input{animation:none}}',
       '.ohp-row{display:flex;gap:.4rem;flex-wrap:wrap}',
       '.ohp-row input{flex:1;min-width:8rem;border-radius:8px;border:1px solid #c9a227;background:#0e0a05;color:#f4e4c1;padding:.4rem .55rem}',
       '.ohp-btn{border:0;border-radius:8px;padding:.4rem .7rem;cursor:pointer;background:#c9a227;color:#1a1208;font-weight:700}',
       '.ohp-btn.ghost{background:transparent;color:#e8c547;border:1px solid #c9a227}',
       '.ohp-hat{font-size:1.4rem;margin-bottom:.35rem}',
       '.ohp-rank{margin:.4rem 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:.35rem .7rem}',
+      '.ohp-panel--home .ohp-houses{display:none}',
+      '.ohp-home{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.7rem;padding:1rem .8rem 1.2rem;text-align:center}',
+      '.ohp-brand{display:flex;align-items:center;justify-content:center;gap:.55rem .7rem;flex-wrap:wrap}',
+      '.ohp-home__title{font-size:clamp(2.1rem,7.4vw,4.1rem);font-weight:900;letter-spacing:.04em;color:#e8c547;text-shadow:3px 3px 0 #3d2208,0 0 22px rgba(232,197,71,.35);line-height:1}',
+      '.ohp-by{display:inline-flex;align-items:center;gap:.28rem;color:#f8e7c0;font-size:.78rem;font-weight:700;line-height:1}',
+      '.ohp-by__logo{display:inline-flex;align-items:center;gap:.22rem;background:#fff;border-radius:999px;padding:.16rem .38rem .16rem .22rem;box-shadow:0 1px 0 rgba(255,255,255,.35),0 2px 6px rgba(0,0,0,.28)}',
+      '.ohp-by__logo img{width:22px;height:24px;object-fit:contain;display:block}',
+      '.ohp-by__name{font-style:italic;font-weight:800;color:#1557d6;letter-spacing:-.03em}',
+      '.ohp-by__chat{font-style:normal;font-weight:800;font-size:.72em;color:#fff;background:#1d4ed8;border-radius:.4rem .4rem .4rem .12rem;padding:.08rem .28rem .1rem}',
+      '.ohp-welcome{position:relative;width:min(100%,34rem);height:min(42vw,13.5rem);margin:.1rem 0}',
+      '.ohp-welcome img{display:block;pointer-events:none}',
+      '.ohp-welcome__castle{width:100%;height:100%;object-fit:cover;border-radius:16px;border:1px solid rgba(201,162,39,.45);box-shadow:0 16px 32px rgba(0,0,0,.38)}',
+      '.ohp-welcome__hat{position:absolute;left:8%;bottom:-.4rem;width:min(28%,7.2rem);filter:drop-shadow(0 8px 10px rgba(0,0,0,.4));animation:ohp-float 2.6s ease-in-out infinite}',
+      '.ohp-welcome__wand{position:absolute;right:8%;bottom:-.2rem;width:min(24%,6.2rem);filter:drop-shadow(0 8px 10px rgba(0,0,0,.4));animation:ohp-float 2.6s ease-in-out .4s infinite}',
+      '.ohp-welcome__houses{position:absolute;left:50%;bottom:.45rem;transform:translateX(-50%);width:min(62%,16rem);filter:drop-shadow(0 6px 8px rgba(0,0,0,.35))}',
+      '.ohp-home__ask{margin:0;font-size:clamp(1.15rem,3vw,1.7rem);font-weight:800;color:#f6e2a0}',
+      '.ohp-home__actions{justify-content:center}',
+      '.ohp-btn--start{padding:.7rem 1.25rem;font-size:1.02rem;border-radius:999px;border:2px solid #f6e2a0;background:#c9a227;color:#1a1208;box-shadow:0 5px 0 #7a5410,0 0 0 4px rgba(201,162,39,.28),0 12px 22px rgba(0,0,0,.28);animation:ohp-start 1.2s ease-in-out infinite}',
+      '.ohp-btn--join{padding:.7rem 1.15rem;font-size:1.02rem;border-radius:999px;animation:ohp-join 1.6s ease-in-out infinite}',
+      '.ohp-btn--play{animation:ohp-start 1.35s ease-in-out infinite}',
+      '@keyframes ohp-start{0%,100%{transform:translateY(0) scale(1);box-shadow:0 5px 0 #7a5410,0 0 0 4px rgba(201,162,39,.28),0 12px 22px rgba(0,0,0,.28)}50%{transform:translateY(-3px) scale(1.05);box-shadow:0 8px 0 #7a5410,0 0 0 10px rgba(201,162,39,.16),0 16px 26px rgba(0,0,0,.32)}}',
+      '@keyframes ohp-join{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}',
+      '@keyframes ohp-float{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}',
+      '@media (prefers-reduced-motion:reduce){.ohp-btn--start,.ohp-btn--join,.ohp-btn--play,.ohp-welcome__hat,.ohp-welcome__wand{animation:none}}',
+      '@media (max-width:720px){.ohp-welcome{height:10.2rem}.ohp-home__title{font-size:clamp(1.8rem,10vw,2.6rem)}.ohp-btn--start,.ohp-btn--join{font-size:.95rem;padding:.62rem 1rem}.ohp-by{font-size:.72rem}.ohp-by__logo img{width:18px;height:20px}}',
       '.ohp-idle{display:flex;align-items:center;justify-content:space-between;gap:.6rem}',
-      'body.ohp-full .ohp-idle{flex-direction:column;align-items:flex-start;justify-content:center;min-height:min(42vh,22rem);gap:1rem}',
       '.ohp-spells{display:flex;gap:.4rem;flex-wrap:wrap}',
       '.ohp-fx{position:fixed;inset:0;z-index:80;pointer-events:none;display:flex;align-items:center;justify-content:center}',
       '.ohp-fx[hidden]{display:none!important}',
@@ -1052,35 +1232,26 @@
       return;
     }
     root.hidden = false;
+    root.classList.toggle('ohp-panel--home', game.phase === 'idle' || game.phase === 'ended' || game.phase === 'waiting');
+    root.classList.toggle('ohp-panel--quiz', game.phase === 'question');
     var left = remainingOf(game);
     var stage = '';
     var prevInp = root.querySelector('[data-role="answer"]');
-    var keepAnswer = (prevInp && document.activeElement === prevInp) ? prevInp.value : null;
+    var keepAnswer = prevInp ? prevInp.value : (game.phase === 'question' ? answerDraft : null);
 
-    if (game.phase === 'idle' || game.phase === 'ended') {
-      stage = '<div class="ohp-card ohp-idle"><div>' +
-        (game.phase === 'ended' ? escHtml(game.toast || 'Partie terminée') : 'Le Choixpeau attend les élèves…') +
-        '</div><div class="ohp-row">' +
-        '<button class="ohp-btn" data-act="jouer">⚡ Jouer</button>' +
-        '<button class="ohp-btn ghost" data-act="rejoindre">🎩 Rejoindre</button>' +
-        '</div></div>';
+    if (game.phase === 'idle' || game.phase === 'ended' || game.phase === 'waiting') {
+      stage = homeStageHtml(game);
     } else if (game.phase === 'sorting') {
       stage = '<div class="ohp-card"><div class="ohp-hat">🎩</div><div class="ohp-q">' +
         escHtml(game.sortText || 'Hmm… voyons voir…') + '</div>' +
         (game.sortHouse ? '<div>Maison : <b>' + escHtml(game.sortHouse) + '</b></div>' : '') +
         '</div>';
-    } else if (game.phase === 'waiting') {
-      stage = '<div class="ohp-card ohp-idle"><div>🎓 Rejoins la partie pour recevoir ta maison.</div>' +
-        '<button class="ohp-btn" data-act="rejoindre">🎩 Rejoindre</button></div>';
     } else if (game.phase === 'question') {
-      stage = '<div class="ohp-card ohp-card--timed">' + watchHtml(game, 'lg') +
-        '<p class="ohp-q">❓ ' + escHtml(game.q || 'Question en cours…') + '</p>' +
-        '<div class="ohp-row"><input data-role="answer" placeholder="Ta réponse…" maxlength="80"/>' +
-        '<button class="ohp-btn" data-act="reponse">Répondre</button></div></div>';
+      stage = questionStageHtml(game);
     } else if (game.phase === 'spell') {
       stage = '<div class="ohp-card ohp-card--timed">' + watchHtml(game, 'lg') +
         '<p class="ohp-q">✨ Lance exactement : <b>' + escHtml(game.inc) + '</b></p>' +
-        '<button class="ohp-btn" data-act="lancer">Lancer ' + escHtml(game.inc) + '</button></div>';
+        '<button class="ohp-btn ohp-btn--play" data-act="lancer">Lancer ' + escHtml(game.inc) + '</button></div>';
     } else if (game.phase === 'duel') {
       stage = '<div class="ohp-card ohp-card--timed">' + watchHtml(game, 'lg') +
         '<p class="ohp-q">⚔️ ' + escHtml(game.p1) + ' vs ' + escHtml(game.p2) + '</p>' +
@@ -1090,7 +1261,8 @@
         '<button class="ohp-btn ghost" data-act="choisir" data-spell="Protego">Protego</button>' +
         '</div></div>';
     } else {
-      stage = '<div class="ohp-card">🪄 Cours en cours… Mimsy prépare le prochain défi.</div>';
+      stage = '<div class="ohp-card ohp-idle"><div>🪄 Cours en cours… Mimsy prépare le prochain défi.</div>' +
+        '<button type="button" class="ohp-btn ohp-btn--join" data-act="rejoindre">🎩 Rejoindre</button></div>';
     }
 
     var ranks = (game.ranking || []).map(function (r) {
@@ -1124,23 +1296,34 @@
       if (act === 'reponse') {
         var inp = root.querySelector('[data-role="answer"]');
         var word = inp && inp.value.trim();
-        if (word) send(orbit, buffer, '!reponse ' + word);
+        if (word) {
+          answerDraft = word;
+          send(orbit, buffer, '!reponse ' + word);
+        }
       }
+    };
+    root.oninput = function (ev) {
+      var inp = ev.target;
+      if (inp && inp.getAttribute('data-role') === 'answer') answerDraft = inp.value;
     };
     root.onkeydown = function (ev) {
       if (ev.key !== 'Enter') return;
       var inp = ev.target;
       if (!inp || inp.getAttribute('data-role') !== 'answer') return;
       var word = inp.value.trim();
-      if (word) send(orbit, buffer, '!reponse ' + word);
+      if (word) {
+        answerDraft = word;
+        send(orbit, buffer, '!reponse ' + word);
+      }
     };
     if (keepAnswer !== null) {
       var restore = root.querySelector('[data-role="answer"]');
       if (restore) {
         restore.value = keepAnswer;
-        restore.focus();
+        if (game.phase === 'question') restore.focus();
       }
     }
+    runInk(root, game);
     applyViewMode(orbit, mode);
   }
 
