@@ -6,7 +6,7 @@
 (function () {
   'use strict';
 
-  var BORNES_VER = 30;
+  var BORNES_VER = 31;
   var KB = '+kb';
   var EV = '+ev';
   var VIEW_FULL = 'full';
@@ -414,6 +414,7 @@
       var split = document.body.classList.contains('obn-split');
       if (!full && !split) {
         clearPanelBox(root, main);
+        fitArena(root);
         fitHand(root);
         return;
       }
@@ -465,6 +466,7 @@
         root.style.setProperty('width', '100%', 'important');
         root.style.setProperty('margin', '0', 'important');
         root.style.setProperty('z-index', '40', 'important');
+        fitArena(root);
         fitHand(root);
         return;
       }
@@ -483,6 +485,7 @@
         root.style.setProperty('max-height', h + 'px', 'important');
         root.style.setProperty('width', '100%', 'important');
       }
+      fitArena(root);
       fitHand(root);
     }
 
@@ -793,7 +796,7 @@
       for (var i = 0; i < (players || []).length; i++) {
         if (String(players[i].nick || '').toLowerCase() === want) after = players[i];
       }
-      if (!before || !after) return;
+      if (!before || !after || !before.status) return;
       var card = '';
       if (!before.limited && after.limited) card = 'MaxSpeed';
       else if (HAZARDS[after.status] && after.status !== 'MaxSpeed' && after.status !== before.status) {
@@ -2260,6 +2263,28 @@
         '</div>';
     }
 
+    function fitArena(root) {
+      var arena = root && root.querySelector('.obn-arena');
+      var felt = arena && arena.querySelector('.obn-felt');
+      if (!arena || !felt) return;
+      var box = arena.getBoundingClientRect();
+      if (!box.height) return;
+      var padTop = 10;
+      var padLeft = 10;
+      var padRight = 10;
+      arena.querySelectorAll('.obn-seat--top, .obn-seat--tl, .obn-seat--tr').forEach(function (seat) {
+        var rect = seat.getBoundingClientRect();
+        padTop = Math.max(padTop, Math.ceil(rect.bottom - box.top + 12));
+      });
+      var left = arena.querySelector('.obn-seat--left');
+      var right = arena.querySelector('.obn-seat--right');
+      if (left) padLeft = Math.max(padLeft, Math.ceil(left.getBoundingClientRect().right - box.left + 10));
+      if (right) padRight = Math.max(padRight, Math.ceil(box.right - right.getBoundingClientRect().left + 10));
+      felt.style.paddingTop = padTop + 'px';
+      felt.style.paddingLeft = padLeft + 'px';
+      felt.style.paddingRight = padRight + 'px';
+    }
+
     function fitHand(root) {
       if (!root) return;
       var hand = root.querySelector('.obn-hand');
@@ -2430,7 +2455,7 @@
         '.obn-tableau .obn-card__banner,.obn-tableau .obn-card__name{display:none}',
         '.obn-panel .obn-seat--me .obn-tableau .obn-card,.obn-panel--large .obn-seat--me .obn-tableau .obn-card{--cw:52px;--ch:74px}',
         '.obn-felt{height:100%;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:.4rem;padding:.6rem;box-sizing:border-box}',
-        '.obn-arena--1 .obn-felt{padding-top:8.4rem}',
+        '.obn-arena--1 .obn-felt{padding-top:12.5rem}',
         '.obn-arena--2 .obn-felt,.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-left:10.6rem;padding-right:10.6rem}',
         '.obn-arena--3 .obn-felt,.obn-arena--4 .obn-felt,.obn-arena--5 .obn-felt{padding-top:8.2rem}',
         '.obn-piles{display:flex;gap:1.1rem;align-items:flex-end;justify-content:center}',
@@ -3283,6 +3308,7 @@
         }
       };
       applyViewMode(orbit, mode);
+      fitArena(root);
       fitHand(root);
       paintMoveFx(root);
     }
